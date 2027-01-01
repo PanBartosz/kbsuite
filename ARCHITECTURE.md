@@ -226,7 +226,7 @@ Validation/editor experience:
 
 - Pushes to `main` and manual runs start [the image workflow](.github/workflows/docker-build-push.yml). It checks types and runs unit tests on Node 24, then builds the production app once in Docker. GitHub Actions caches npm downloads and BuildKit layers. A newer run on the same ref cancels the previous one.
 - A disposable container runs the resulting image on loopback. `scripts/smoke-container.mjs` checks startup, SQLite, WOD profiles and workout history. Playwright exercises that same container, including the real pose model. [Local instructions](README.md#check-a-change) cover both checks.
-- Only successful runs on `main` publish to GHCR. The workflow pushes the full commit SHA tag and checks the registry digest and OCI revision label. It updates `latest` only if the commit still heads `main`, then verifies that both tags resolve to the same digest.
+- After tests pass on `main`, the GHCR login step uses the repository secret `GHCR_TOKEN` with write access to the existing package. The workflow token only needs read access to repository contents. The workflow pushes the full commit SHA tag and checks the registry digest and OCI revision label. It updates `latest` only if the commit still heads `main`, then verifies that both tags resolve to the same digest.
 - The Docker build uses the Linux binary bundled with the locked `better-sqlite3` dependency. It skips dependency install scripts and explicitly runs SvelteKit preparation and the production build. Vite preview listens on port 4173.
 - `.dockerignore` excludes local databases and browser artifacts. `docker-compose.yml` mounts the external volume `kb_suite_data` to `/app/data`.
 - External API env:

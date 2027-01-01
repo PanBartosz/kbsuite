@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: ghcr-${{ github.ref }}
@@ -84,7 +83,8 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          # This existing package grants write access to the release token.
+          password: ${{ secrets.GHCR_TOKEN }}
 
       - name: Publish and verify the tested image
         if: github.ref == 'refs/heads/main'
