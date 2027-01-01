@@ -1,6 +1,13 @@
-const toSeconds = (value) => {
+export const toSeconds = (value) => {
   const numeric = Number(value)
   return Number.isFinite(numeric) && numeric > 0 ? numeric : 0
+}
+
+export const repeatCount = (value) => Math.max(Math.round(toSeconds(value)), 1)
+
+export const roundTransition = (round) => {
+  const seconds = round.transitionAfterSeconds
+  return toSeconds(seconds == null || seconds === '' ? round.restAfterSeconds : seconds)
 }
 
 const addUniqueSeconds = (set, list, rawValue) => {
@@ -146,7 +153,7 @@ export const buildTimeline = (plan) => {
   plan.rounds.forEach((round, roundIndex) => {
     const roundId = round.id ?? `round-${roundIndex + 1}`
     const roundLabel = round.label ?? `Round ${roundIndex + 1}`
-    const roundRepetitions = Math.max(Math.round(Number(round.repetitions) || 1), 1)
+    const roundRepetitions = repeatCount(round.repetitions)
 
     for (let roundRep = 0; roundRep < roundRepetitions; roundRep += 1) {
       round.sets.forEach((set, setIndex) => {
@@ -155,7 +162,7 @@ export const buildTimeline = (plan) => {
         const workSeconds = toSeconds(set.workSeconds)
         const restSeconds = toSeconds(set.restSeconds)
         const transitionSeconds = toSeconds(set.transitionSeconds)
-        const repetitions = Math.max(Math.round(Number(set.repetitions) || 1), 1)
+        const repetitions = repeatCount(set.repetitions)
         const targetRpm = Number(set.targetRpm) || null
         const rawWeight = set.weight ?? set.load
         const weight = rawWeight === null || rawWeight === undefined || rawWeight === ''
@@ -208,6 +215,19 @@ export const buildTimeline = (plan) => {
                   setLabel,
                   targetRpm,
                   exercise: set.exercise ?? round.exercise ?? null,
+                  movementId: set.movementId,
+                  side: set.side,
+                  bells: set.bells,
+                  cue: set.cue,
+                  tasks: set.tasks,
+                  targetRounds: set.targetRounds,
+                  role: round.role,
+                  step: set.step, steps: round.repWave?.length,
+                  formatId: round.formatId,
+                  style: round.style,
+                  goal: plan.wod?.goal,
+                  firstSide: plan.wod?.firstSide,
+                  effort: plan.wod?.effort,
                   weight: Number.isFinite(weight) ? weight : null,
                   plannedReps: Number.isFinite(plannedReps) ? plannedReps : null,
                   ...repCounterMeta,
@@ -289,14 +309,7 @@ export const buildTimeline = (plan) => {
       })
 
       const roundRestSeconds = toSeconds(round.restAfterSeconds)
-      const transitionAfterSecondsRaw = round?.transitionAfterSeconds
-      const hasExplicitTransitionAfterSeconds =
-        transitionAfterSecondsRaw !== undefined &&
-        transitionAfterSecondsRaw !== null &&
-        transitionAfterSecondsRaw !== ''
-      const roundTransitionSeconds = hasExplicitTransitionAfterSeconds
-        ? toSeconds(transitionAfterSecondsRaw)
-        : roundRestSeconds
+      const roundTransitionSeconds = roundTransition(round)
       const isLastRoundRepetition = roundRep === roundRepetitions - 1
       const hasNextRound = roundIndex < plan.rounds.length - 1
       if (!isLastRoundRepetition && roundRestSeconds > 0) {
@@ -342,7 +355,7 @@ export const buildTimeline = (plan) => {
     }
   })
 
-  return phases.filter((phase) => phase.duration > 0)
+  return phases
 }
 
 export const computeTimelineDuration = (timeline) => {

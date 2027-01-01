@@ -1,5 +1,5 @@
 import type { DerivedThresholds } from './repCounter'
-import type { FrameSignals, HandSignal } from './signals'
+import type { FrameSignals } from './signals'
 
 export type GestureId = 'reset' | 'swing_mode' | 'lockout_mode'
 
@@ -56,8 +56,14 @@ export class GestureEngine {
     }
   }
 
+  private readonly checks = Object.values(this.gestures)
   private lastHeights: Record<'left' | 'right', number | null> = { left: null, right: null }
   private lastTs: number | null = null
+
+  interruptHold() {
+    for (const { state } of this.checks) state.holdStart = null
+    this.lastTs = null
+  }
 
   reset() {
     for (const key of Object.keys(this.gestures) as GestureId[]) {
@@ -68,16 +74,15 @@ export class GestureEngine {
   }
 
   update(frame: FrameSignals, thresholds: DerivedThresholds, now = Date.now()): GestureEvent[] {
-    if (!Number.isFinite(frame.hipAngle) || frame.confidence < MIN_CONF) {
-      this.updateHistory(frame, now)
+    if (!Number.isFinite(frame.hipAngle) || !(frame.confidence >= MIN_CONF)) {
+      this.interruptHold()
       return []
     }
 
     const velocities = this.computeVelocities(frame, now)
     const events: GestureEvent[] = []
 
-    for (const key of Object.keys(this.gestures) as GestureId[]) {
-      const { config, state } = this.gestures[key]
+    for (const { config, state } of this.checks) {
       if (now - state.lastTrigger < config.cooldownMs) {
         continue
       }
@@ -127,6 +132,8 @@ export class GestureEngine {
   // Detect a T-pose style reset: both hands at shoulder height, elbows extended, upright, and stable.
   private isTPoseReset(frame: FrameSignals, thresholds: DerivedThresholds, velocities: Record<'left' | 'right', number>): boolean {
     if (frame.hands.length < 2) return false
+    // Both wrists in front of the chest are common in double swings.
+    if (frame.wristSpan !== undefined && frame.wristSpan < 1.5) return false
     const upright = frame.hipAngle > thresholds.hingeExit - 12
 
     const handsOk = frame.hands.every((hand) => {

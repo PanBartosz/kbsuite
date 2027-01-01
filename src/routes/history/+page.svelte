@@ -1,12 +1,20 @@
 <script lang="ts">
+  import SessionBlocks from '$lib/stats/SessionBlocks.svelte'
+  import { sampleHeartRate } from '$lib/hr/samples'
+  import { fromAction } from 'svelte/attachments'
+  import { workoutTotals } from '$lib/stats/totals'
+  import { prepareShareCard, paintShareCard, downloadCard } from '$lib/stats/shareCard'
+  import { kgLabel } from '$lib/timer/lib/workoutLoads'
   import ActionMenu from '$lib/components/ActionMenu.svelte'
+  import LiftFeedback from '$lib/stats/LiftFeedback.svelte'
+  import { reviewedEntry } from '$lib/stats/liftFeedback'
   import HistorySetEditor, { type CompletedSet } from '$lib/stats/HistorySetEditor.svelte'
   import { formatDateTime } from '$lib/format/date'
   import { onDestroy, onMount, tick } from 'svelte'
   import YAML from 'yaml'
   import { createDetailCache } from '$lib/hr/detailCache'
   import { buildTimeline } from '$lib/timer/lib/timeline'
-  import { browser } from '$app/environment'
+  import { browser } from '$app/env'
   import { buildWorkoutSummary } from '$lib/stats/workoutSummary'
   import { rankSimilarWorkouts } from '$lib/stats/workoutSimilarity'
   import { buildAiPayloadBatch } from '$lib/stats/aiPayload'
@@ -20,6 +28,7 @@
   type CompletedWorkout = {
     id: string
     workout_id?: string | null
+    has_wod?: boolean
     title?: string
     started_at?: number | null
     finished_at?: number | null
@@ -62,102 +71,140 @@
     deltaTonnage: number
   }
 
-  let items: CompletedWorkout[] = []
-  let loading = false
-  let error = ''
-  let editingId: string | null = null
-  let editSaving = false
-  let editSaveError = ''
-  let editSets: CompletedSet[] = []
-  let editTitle = ''
-  let editStartedAt = ''
-  let editFinishedAt = ''
-  let editDurationMinutes: number | null = null
-  let editNotes = ''
-	  let editRpe: number | null = null
-	  let editTags: string[] = []
-	  let newTagInput = ''
-		  let notesModalOpen = false
-		  let notesModalTitle = ''
-		  let notesModalSubtitle = ''
-		  let notesModalStatsMarkdown = ''
-		  let notesModalWorkoutId: string | null = null
-		  let notesModalValue = ''
-		  let notesModalLastSavedValue = ''
-		  let notesModalSaving = false
-		  let notesModalSaveStatus = ''
-		  let notesModalSaveError = ''
-		  let confirmDeleteSetIdx: number | null = null
-		  let searchTerm = ''
-		  let dateFilter: 'all' | '7' | '30' = 'all'
-  let visibleItems: CompletedWorkout[] = []
-  let selectedTags: string[] = []
-  let filtersOpen = false
-  $: activeFilterCount = (dateFilter !== 'all' ? 1 : 0) + (filterHasHr ? 1 : 0) + selectedTags.length
+  let items: CompletedWorkout[] = $state.raw([])
+  let loading = $state(false)
+  let error = $state('')
+  let editingId: string | null = $state(null)
+  let editSaving = $state(false)
+  let editSaveError = $state('')
+  let editSets: CompletedSet[] = $state([])
+  let editTitle = $state('')
+  let editStartedAt = $state('')
+  let editFinishedAt = $state('')
+  let editDurationMinutes: number | null = $state(null)
+  let editNotes = $state('')
+	  let editRpe: number | null = $state(null)
+	  let editTags: string[] = $state([])
+	  let newTagInput = $state('')
+		  let notesModalOpen = $state(false)
+		  let notesModalTitle = $state('')
+		  let notesModalSubtitle = $state('')
+		  let notesModalStatsMarkdown = $state('')
+		  let notesModalWorkoutId: string | null = $state(null)
+		  let notesModalValue = $state('')
+		  let notesModalLastSavedValue = $state('')
+		  let notesModalSaving = $state(false)
+		  let notesModalSaveStatus = $state('')
+		  let notesModalSaveError = $state('')
+		  let confirmDeleteSetIdx: number | null = $state(null)
+		  let searchTerm = $state('')
+		  let dateFilter: 'all' | '7' | '30' = $state('all')
+  let visibleItems: CompletedWorkout[] = $derived.by(() => {
+      const tokens = normalize(searchTerm).split(/\s+/).filter(Boolean)
+      const tags = selectedTags.map(normalize)
+      const cutoff = dateFilter === 'all' ? 0 : Date.now() - Number(dateFilter) * 86400000
+      const list = items.filter((item) => {
+        if (item.id === editingId) return true
+        const ts = item.started_at ?? item.created_at
+        if (cutoff && ts && ts < cutoff) return false
+        if (filterHasHr && !hrAttached[item.id] && !hrSummary[item.id]) return false
+        const entry = indexed(item)
+        return tags.every(tag => entry.tags.has(tag)) && tokens.every(token => entry.search.includes(token))
+      })
+      const keyTs = (it: CompletedWorkout) => it.started_at ?? it.created_at ?? 0
+      const keyDuration = (it: CompletedWorkout) => Number(it.duration_s) || 0
+      const keyHr = (it: CompletedWorkout) => hrSummary[it.id]?.avgHr ?? -Infinity
+      const keyRpe = (it: CompletedWorkout) => Number(it.rpe) || -Infinity
+      list.sort((a, b) => {
+        if (sortBy === 'durationDesc') return keyDuration(b) - keyDuration(a)
+        if (sortBy === 'durationAsc') return keyDuration(a) - keyDuration(b)
+        if (sortBy === 'hrDesc') return keyHr(b) - keyHr(a)
+        if (sortBy === 'rpeDesc') return keyRpe(b) - keyRpe(a)
+        if (sortBy === 'dateAsc') return keyTs(a) - keyTs(b)
+        return keyTs(b) - keyTs(a)
+      })
+      return list
+    })
+  let selectedTags: string[] = $state([])
+  let filtersOpen = $state(false)
   const clearFilters = () => { searchTerm = ''; dateFilter = 'all'; filterHasHr = false; selectedTags = [] }
-  let availableTags: string[] = []
-  let templates: { id: string; name: string; description?: string; yaml_source?: string; plan_json?: any }[] = []
-  let templateModalOpen = false
-  let confirmDeleteId: string | null = null
-  let viewMode: 'list' | 'calendar' = 'list'
-  let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()
-  let selectedDateKey = ''
-  let mobileWeekStart = new Date().getTime()
-  let dayDetailEl: HTMLElement | null = null
-  let lastScrolledDay: string | null = null
-  let hoverWorkout: CompletedWorkout | null = null
-  let hoverSummary: ReturnType<typeof buildWorkoutSummary>['blocks'] = []
-  let hoverTotals: CompareTotals | null = null
-  let hoverAlignX: 'left' | 'right' = 'right'
-  let hoverAlignY: 'above' | 'below' = 'below'
-  let hoverLeft = 8
-  let hoverTop = 8
-  let calendarShellEl: HTMLElement | null = null
-  let shareItem: CompletedWorkout | null = null
-  let shareRoundCol = 120
-  let shareShowReps = true
-  let shareShowWork = true
-  let shareShowSets = true
-  let shareShowDividers = true
-  let shareShowTagPills = true
-  let shareShowNoise = true
-  let shareColorCodeRests = true
-  let shareShowBadge = true
-  let shareShowHrBlock = true
-  let shareHighlightEnabled = false
-  let shareHighlights: Set<number> = new Set()
-  let shareHighlightsKey = ''
-  let sharePreviewRows: CompletedSet[] = []
-  let shareSelectableRows: { label: string; index: number }[] = []
-  let shareRenderMode: 'detailed' | 'summary' = 'detailed'
-  let compareModalOpen = false
-  let compareSource: CompletedWorkout | null = null
-  let compareTarget: CompletedWorkout | null = null
-  let compareSourceTotals: CompareTotals | null = null
-  let compareTargetTotals: CompareTotals | null = null
-  let compareSuggestions: CompareSuggestion[] = []
-  let compareLoading = false
-  let compareError = ''
-  let compareSearch = ''
-  let compareManualOptions: CompletedWorkout[] = []
-  let compareExerciseDiffs: { matched: ExerciseDiff[]; onlySource: ExerciseRollup[]; onlyTarget: ExerciseRollup[] } = {
-    matched: [],
-    onlySource: [],
-    onlyTarget: []
-  }
-  let compareHrSharedScale = false
-  let compareResultsEl: HTMLDivElement | null = null
-  let hrAttached: Record<string, boolean> = {}
-  let hrRemoveTarget: string | null = null
-  let hrRemoveSession: CompletedWorkout | null = null
+  let availableTags: string[] = $derived(Array.from(
+      new Set(
+        items
+          .flatMap((i) => i.tags ?? [])
+          .filter((t) => typeof t === 'string')
+          .map((t) => t.trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 30))
+  let templates: { id: string; name: string; description?: string; yaml_source?: string; plan_json?: any }[] = $state([])
+  let templateModalOpen = $state(false)
+  let confirmDeleteId: string | null = $state(null)
+  let viewMode: 'list' | 'calendar' = $state('list')
+  let calendarMonth = $state(new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime())
+  let selectedDateKey = $state('')
+  let mobileWeekStart = $state(new Date().getTime())
+  let dayDetailEl: HTMLElement | null = $state(null)
+  let lastScrolledDay: string | null = $state(null)
+  let hoverWorkout: CompletedWorkout | null = $state(null)
+  let hoverSummary: ReturnType<typeof buildWorkoutSummary>['blocks'] = $state([])
+  let hoverTotals: CompareTotals | null = $state(null)
+  let hoverAlignX: 'left' | 'right' = $state('right')
+  let hoverAlignY: 'above' | 'below' = $state('below')
+  let hoverLeft = $state(8)
+  let hoverTop = $state(8)
+  let calendarShellEl: HTMLElement | null = $state(null)
+  let shareItem: CompletedWorkout | null = $state(null)
+  let shareCanvas = $state<HTMLCanvasElement>()!
+  let shareCard = $state.raw<ReturnType<typeof prepareShareCard>>()!
+  let shareRendering = $state(false)
+  let shareSaving = $state(false)
+  let shareError = $state('')
+  let shareShowReps = $state(true)
+  let shareShowWork = $state(true)
+  let shareShowSets = $state(true)
+  let shareShowDividers = $state(true)
+  let shareShowTagPills = $state(true)
+  let shareShowNoise = $state(true)
+  let shareColorCodeRests = $state(true)
+  let shareShowBadge = $state(true)
+  let shareShowHrBlock = $state(true)
+  let shareHighlightEnabled = $state(false)
+  let shareHighlights: Set<number> = $state(new Set())
+  let shareRenderMode: 'detailed' | 'summary' = $state('detailed')
+  let compareModalOpen = $state(false)
+  let compareSource: CompletedWorkout | null = $state(null)
+  let compareTarget: CompletedWorkout | null = $state(null)
+  let compareSourceTotals: CompareTotals | null = $state(null)
+  let compareTargetTotals: CompareTotals | null = $state(null)
+  let compareSuggestions: CompareSuggestion[] = $state([])
+  let compareLoading = $state(false)
+  let compareError = $state('')
+  let compareSearch = $state('')
+  let compareManualOptions: CompletedWorkout[] = $derived.by(() => {
+      if (!compareSource) return []
+      const srcId = compareSource.id
+      return items
+        .filter((it) => it.id !== srcId)
+        .filter((it) => indexed(it).compare.includes(normalize(compareSearch)))
+        .slice(0, 20)
+    })
+  let compareExerciseDiffs: { matched: ExerciseDiff[]; onlySource: ExerciseRollup[]; onlyTarget: ExerciseRollup[] } = $derived.by(() => {
+      if (!compareSource || !compareTarget) return { matched: [], onlySource: [], onlyTarget: [] }
+      return computeExerciseDiffs(compareSource.sets ?? [], compareTarget.sets ?? [])
+    })
+  let compareHrSharedScale = $state(false)
+  let compareResultsEl: HTMLDivElement | null = $state(null)
+  let hrAttached: Record<string, boolean> = $state({})
+  let hrRemoveTarget: string | null = $state(null)
+  let hrRemoveSession: CompletedWorkout | null = $derived(hrRemoveTarget ? items.find((i) => i.id === hrRemoveTarget) ?? null : null)
 
-  let confirmDeleteSession: CompletedWorkout | null = null
-  let hrRemoveError = ''
-  let hrRemoveStatus = ''
-  let uploadTargetId: string | null = null
-  let uploadStatus: Record<string, string> = {}
-  let fileInputEl: HTMLInputElement | null = null
-  let sharePreviewUrl = ''
+  let confirmDeleteSession: CompletedWorkout | null = $derived(confirmDeleteId ? items.find((i) => i.id === confirmDeleteId) ?? null : null)
+  let hrRemoveError = $state('')
+  let hrRemoveStatus = $state('')
+  let uploadTargetId: string | null = $state(null)
+  let uploadStatus: Record<string, string> = $state({})
+  let fileInputEl: HTMLInputElement | null = $state(null)
   let hrDetails: Record<
     string,
     {
@@ -167,12 +214,12 @@
       durationSeconds?: number | null
       samples?: { t: number; hr: number }[]
     }
-  > = {}
-  let hrSummary: Record<string, { avgHr: number | null; maxHr: number | null }> = {}
-  let filterHasHr = false
-  let sortBy: 'dateDesc' | 'dateAsc' | 'durationDesc' | 'durationAsc' | 'hrDesc' | 'rpeDesc' = 'dateDesc'
-  let expanded: Record<string, boolean> = {}
-  let notesExpanded: Record<string, boolean> = {}
+  > = $state({})
+  let hrSummary: Record<string, { avgHr: number | null; maxHr: number | null }> = $state({})
+  let filterHasHr = $state(false)
+  let sortBy: 'dateDesc' | 'dateAsc' | 'durationDesc' | 'durationAsc' | 'hrDesc' | 'rpeDesc' = $state('dateDesc')
+  let expanded: Record<string, boolean> = $state({})
+  let notesExpanded: Record<string, boolean> = $state({})
   type HrSparkColors = { bg: string; border: string; line: string; avg: string; max: string }
   const defaultSparkColors: HrSparkColors = {
     bg: 'rgba(255,255,255,0.04)',
@@ -181,26 +228,24 @@
     avg: 'rgba(255,255,255,0.35)',
     max: 'rgba(255,170,120,0.9)'
   }
-  let hrSparkColors: HrSparkColors = { ...defaultSparkColors }
+  let hrSparkColors: HrSparkColors = $state({ ...defaultSparkColors })
   // Insights use a richer model; workout generation elsewhere stays on its own model.
   const OPENAI_CHAT_MODEL = 'gpt-5.1'
-  let openAiKey = ''
-  let insightsPrompt = defaultInsightsPrompt
-  $: openAiKey = $settings.openAiKey ?? ''
-  $: insightsPrompt = getInsightsPrompt($settings.aiInsightsPrompt)
-  let insightsQuestion = ''
-  let insightsStatus = ''
-  let insightsError = ''
-  let insightsAnswer = ''
-  let insightsHtml = ''
-  let insightsLoading = false
-  let insightsModalOpen = false
+  let openAiKey = $derived($settings.openAiKey ?? '')
+  let insightsPrompt = $derived(getInsightsPrompt($settings.aiInsightsPrompt))
+  let insightsQuestion = $state('')
+  let insightsStatus = $state('')
+  let insightsError = $state('')
+  let insightsAnswer = $state('')
+  let insightsHtml = $state('')
+  let insightsLoading = $state(false)
+  let insightsModalOpen = $state(false)
 
-  let intervalsModalOpen = false
-  let intervalsItem: CompletedWorkout | null = null
-  let intervalsSamples: { t: number; hr: number }[] = []
-  let intervalsStatus = ''
-  let intervalsError = ''
+  let intervalsModalOpen = $state(false)
+  let intervalsItem: CompletedWorkout | null = $state(null)
+  let intervalsSamples: { t: number; hr: number }[] = $state([])
+  let intervalsStatus = $state('')
+  let intervalsError = $state('')
 
   const toRgba = (color: string, alpha = 1) => {
     const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)))
@@ -401,7 +446,7 @@
     }
     hoverWorkout = workout
     hoverTotals = computeTotals(workout)
-    hoverSummary = buildWorkoutSummary(workout.sets ?? []).blocks
+    hoverSummary = indexed(workout).summary().blocks
   }
 
   const startOfWeek = (ts: number) => {
@@ -630,24 +675,6 @@
   }
   onDestroy(() => { cardObserver?.disconnect(); detailCache.destroy() })
 
-  const downsampleHrPreview = (samples: { t: number; hr: number }[], target = 200) => {
-    if (!samples.length) return []
-    const maxSamples = Math.max(1, Math.trunc(target))
-    if (samples.length <= maxSamples) return samples
-
-    const bucketSize = Math.ceil(samples.length / maxSamples)
-    const result: { t: number; hr: number }[] = []
-    for (let index = 0; index < samples.length; index += bucketSize) {
-      const bucket = samples.slice(index, index + bucketSize)
-      const midpoint = bucket[Math.floor(bucket.length / 2)]
-      result.push({
-        t: midpoint.t,
-        hr: Math.round(bucket.reduce((sum, sample) => sum + sample.hr, 0) / bucket.length)
-      })
-    }
-    return result
-  }
-
   let intervalRequest = 0
   const closeIntervalsModal = () => {
     intervalRequest++
@@ -700,7 +727,7 @@
           maxHr: data.summary.maxHr ?? null,
           startTime: data.summary.startTime ?? null,
           durationSeconds: data.summary.durationSeconds ?? null,
-          samples: downsampleHrPreview(normalized)
+          samples: sampleHeartRate(normalized)
         }
       }
       intervalsStatus = ''
@@ -714,37 +741,32 @@
 
   const normalize = (value?: string | null) => value?.toLowerCase().trim() ?? ''
 
-  const matchesFilters = (
-    item: CompletedWorkout,
-    termValue: string,
-    range: 'all' | '7' | '30'
-  ) => {
-    const term = normalize(termValue)
-    const ts = item.started_at ?? item.created_at
-    if (range !== 'all' && ts) {
-      const days = range === '7' ? 7 : 30
-      const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
-      if (ts < cutoff) return false
+  // Saved edits replace the workout object. A new object gets a new search index
+  // and a fresh summary, while discarded sessions can be garbage-collected.
+  const indexWorkout = (item: CompletedWorkout) => {
+    const tags = new Set((item.tags ?? []).map(normalize))
+    const labels = new Set<string>()
+    for (const set of item.sets ?? []) {
+      if (set.round_label) labels.add(normalize(set.round_label))
+      if (set.set_label) labels.add(normalize(set.set_label))
     }
-    if (!term) return true
-    const haystack: string[] = []
-    haystack.push(item.title ?? '')
-    haystack.push(item.notes ?? '')
-    haystack.push(item.workout_id ?? '')
-    ;(item.tags ?? []).forEach((t) => haystack.push(t))
-    ;(item.sets ?? []).forEach((s) => {
-      if (s.round_label) haystack.push(s.round_label)
-      if (s.set_label) haystack.push(s.set_label)
-    })
-    const tokens = term.split(/\s+/).filter(Boolean)
-    const normalizedHaystack = haystack.map((v) => normalize(v))
-    const allTokensMatch = tokens.every((token) =>
-      normalizedHaystack.some((text) => text.includes(token))
-    )
-    if (!allTokensMatch) return false
-    if (selectedTags.length === 0) return true
-    const tagsSet = new Set((item.tags ?? []).map((t) => normalize(t)))
-    return selectedTags.every((t) => tagsSet.has(normalize(t)))
+    const compare = [normalize(item.title), ...tags, ...labels].join('\n')
+    let summary: ReturnType<typeof buildWorkoutSummary> | undefined
+    return {
+      tags, compare,
+      search: [compare, normalize(item.notes), normalize(item.workout_id)].join('\n'),
+      totals: workoutTotals(item.sets),
+      summary: () => summary ??= buildWorkoutSummary(item.sets)
+    }
+  }
+  const index = new WeakMap<CompletedWorkout, ReturnType<typeof indexWorkout>>()
+  const indexed = (item: CompletedWorkout) => {
+    let entry = index.get(item)
+    if (!entry) {
+      entry = indexWorkout(item)
+      index.set(item, entry)
+    }
+    return entry
   }
 
   const loadTemplates = async () => {
@@ -860,19 +882,6 @@
     compareTargetTotals = newTargetTotals
   }
 
-  const matchesCompareSearch = (item: CompletedWorkout, term: string) => {
-    const norm = term.toLowerCase().trim()
-    if (!norm) return true
-    const haystack: string[] = []
-    haystack.push(item.title ?? '')
-    ;(item.tags ?? []).forEach((t) => haystack.push(t))
-    ;(item.sets ?? []).forEach((s) => {
-      if (s.set_label) haystack.push(s.set_label)
-      if (s.round_label) haystack.push(s.round_label)
-    })
-    return haystack.some((v) => v?.toLowerCase?.().includes(norm))
-  }
-
   const formatTonnage = (value?: number | null) => {
     if (!Number.isFinite(value as number) || !value) return '-'
     const rounded = Math.round(value as number)
@@ -972,89 +981,6 @@
     return parts
   }
 
-
-  $: visibleItems = (() => {
-    const list = items
-      .filter((item) => item.id === editingId || matchesFilters(item, searchTerm, dateFilter))
-      .filter((item) => item.id === editingId || !filterHasHr || !!hrAttached[item.id] || !!hrSummary[item.id])
-    const keyTs = (it: CompletedWorkout) => it.started_at ?? it.created_at ?? 0
-    const keyDuration = (it: CompletedWorkout) => Number(it.duration_s) || 0
-    const keyHr = (it: CompletedWorkout) => hrSummary[it.id]?.avgHr ?? -Infinity
-    const keyRpe = (it: CompletedWorkout) => Number(it.rpe) || -Infinity
-    list.sort((a, b) => {
-      if (sortBy === 'durationDesc') return keyDuration(b) - keyDuration(a)
-      if (sortBy === 'durationAsc') return keyDuration(a) - keyDuration(b)
-      if (sortBy === 'hrDesc') return keyHr(b) - keyHr(a)
-      if (sortBy === 'rpeDesc') return keyRpe(b) - keyRpe(a)
-      if (sortBy === 'dateAsc') return keyTs(a) - keyTs(b)
-      return keyTs(b) - keyTs(a)
-    })
-    // reference hrSummary/hrAttached so reactive responds to changes
-    hrSummary && hrAttached
-    return list
-  })()
-
-  $: compareManualOptions = (() => {
-    if (!compareSource) return []
-    const srcId = compareSource.id
-    return items
-      .filter((it) => it.id !== srcId)
-      .filter((it) => matchesCompareSearch(it, compareSearch))
-      .slice(0, 20)
-  })()
-
-  $: compareExerciseDiffs = (() => {
-    if (!compareSource || !compareTarget) return { matched: [], onlySource: [], onlyTarget: [] }
-    return computeExerciseDiffs(compareSource.sets ?? [], compareTarget.sets ?? [])
-  })()
-
-  $: if (browser && selectedDateKey && dayDetailEl && selectedDateKey !== lastScrolledDay) {
-    lastScrolledDay = selectedDateKey
-    requestAnimationFrame(() =>
-      dayDetailEl?.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' })
-    )
-  }
-
-  $: if (browser && compareModalOpen && compareTarget && compareResultsEl) {
-    compareResultsEl.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-
-  $: monthItems = visibleItems.filter((item) => {
-    const ts = item.started_at ?? item.created_at
-    if (!ts) return false
-    return dateMatchesMonth(ts, calendarMonth)
-  })
-
-  $: dailyBuckets = (() => {
-    const buckets: Record<string, CompletedWorkout[]> = {}
-    visibleItems.forEach((item) => {
-      const ts = item.started_at ?? item.created_at
-      if (!ts) return
-      const key = dayKey(ts)
-      buckets[key] = buckets[key] ? [...buckets[key], item] : [item]
-    })
-    return buckets
-  })()
-
-  $: selectedDayItems =
-    selectedDateKey && dailyBuckets[selectedDateKey] ? dailyBuckets[selectedDateKey] : []
-  $: mobileWeekStart = selectedDateKey ? startOfWeek(Date.parse(selectedDateKey)) : mobileWeekStart
-  $: mobileWeekDays = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(mobileWeekStart)
-    d.setDate(d.getDate() + i)
-    const ts = d.getTime()
-    return { key: dayKey(ts), label: d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' }) }
-  })
-  $: availableTags = Array.from(
-    new Set(
-      items
-        .flatMap((i) => i.tags ?? [])
-        .filter((t) => typeof t === 'string')
-        .map((t) => t.trim())
-        .filter(Boolean)
-    )
-  ).slice(0, 30)
-
   const formatSummary = (item: CompletedWorkout) => {
     const rounds: Record<string, { sets: CompletedSet[] }> = {}
     const order: string[] = []
@@ -1078,12 +1004,12 @@
       }
       lines.push(`- ${round}:`)
       bucket.sets.forEach((s) => {
-        const weight = s.weight ? ` @ ${s.weight}` : ''
+        const weight = s.weight ? ' @ ' + (s.prescription ? kgLabel(s.weight,s.prescription.bells) : s.weight) : ''
         const dur = s.duration_s ? ` (${formatDuration(s.duration_s)})` : ''
         if (s.type && s.type !== 'work') {
           lines.push(`  - Rest${dur}`)
         } else {
-          lines.push(`  - ${s.set_label ?? 'Set'}: ${s.reps ?? '-'}${weight}${dur}`)
+          lines.push(`  - ${s.set_label ?? 'Set'}: ${s.reps ?? (s.prescription?.performed ? 'done' : '-')}${weight}${dur}`)
         }
       })
     })
@@ -1101,7 +1027,7 @@
 
   const copyCompactSummary = async (item: CompletedWorkout) => {
     try {
-      const { text } = buildWorkoutSummary(item.sets)
+      const { text } = indexed(item).summary()
       await navigator.clipboard.writeText(text || '')
       pushToast('Copied compact summary', 'success')
     } catch (err) {
@@ -1124,6 +1050,8 @@
         reps: s.reps ?? null,
         weight: s.weight ?? null,
         durationSeconds: s.duration_s ?? null,
+        prescription: s.prescription,
+        auto_filled: s.auto_filled,
         type: s.type ?? 'work',
         rpe: s.rpe ?? null
       }))
@@ -1371,35 +1299,7 @@
     ]
   }
 
-  const computeTotals = (item: CompletedWorkout) => {
-    let tonnage = 0
-    let weightSum = 0
-    let weightCount = 0
-    const totalReps = (item.sets ?? []).reduce((sum, s) => sum + (Number(s.reps) || 0), 0)
-    const totalWorkSeconds = (item.sets ?? []).reduce(
-      (sum, s) => sum + ((s.type && s.type !== 'work') ? 0 : Number(s.duration_s) || 0),
-      0
-    )
-    const totalSets = (item.sets ?? []).filter((s) => !s.type || s.type === 'work').length
-    ;(item.sets ?? []).forEach((s) => {
-      const isWork = !s.type || s.type === 'work'
-      if (!isWork) return
-      const reps = Number(s.reps) || 0
-      const weight = Number(s.weight) || 0
-      if (reps && weight) {
-        tonnage += reps * weight
-        weightSum += weight
-        weightCount += 1
-      }
-    })
-    return {
-      totalReps,
-      totalWorkSeconds,
-      totalSets,
-      tonnage,
-      avgWeight: weightCount ? weightSum / weightCount : null
-    }
-  }
+  const computeTotals = (item: CompletedWorkout) => indexed(item).totals
 
   const formatShort = (seconds?: number | null) => {
     if (!seconds || seconds <= 0) return ''
@@ -1562,677 +1462,6 @@
     window.location.href = `/big-picture?workout=${encodeURIComponent(item.workout_id)}`
   }
 
-  const drawPill = (
-    ctx: CanvasRenderingContext2D,
-    text: string,
-    x: number,
-    y: number,
-    options: { fill: string; stroke: string; textColor: string; paddingX?: number; paddingY?: number; radius?: number }
-  ) => {
-    const paddingX = options.paddingX ?? 10
-    const paddingY = options.paddingY ?? 6
-    const radius = options.radius ?? 12
-    const metrics = ctx.measureText(text)
-    const w = metrics.width + paddingX * 2
-    const h = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent + paddingY * 2
-    const r = radius
-    ctx.fillStyle = options.fill
-    ctx.strokeStyle = options.stroke
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.moveTo(x + r, y)
-    ctx.lineTo(x + w - r, y)
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r)
-    ctx.lineTo(x + w, y + h - r)
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
-    ctx.lineTo(x + r, y + h)
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r)
-    ctx.lineTo(x, y + r)
-    ctx.quadraticCurveTo(x, y, x + r, y)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-    ctx.fillStyle = options.textColor
-    ctx.fillText(text, x + paddingX, y + h - paddingY - 4)
-    return { width: w, height: h }
-  }
-
-  const mergeRests = (list: CompletedSet[]) => {
-    const merged: CompletedSet[] = []
-    let buffer: CompletedSet | null = null
-    list.forEach((s) => {
-      const isRest = s.type && s.type !== 'work'
-      if (!isRest) {
-        if (buffer) {
-          merged.push(buffer)
-          buffer = null
-        }
-        merged.push(s)
-        return
-      }
-      const duration = s.duration_s ?? 0
-      if (!buffer) {
-        buffer = { ...s, duration_s: duration }
-      } else {
-        buffer.duration_s = (buffer.duration_s ?? 0) + duration
-      }
-    })
-    if (buffer) merged.push(buffer)
-    return merged
-  }
-
-  const saveShareCard = async (
-    item: CompletedWorkout,
-    opts?: {
-      renderMode?: 'detailed' | 'summary'
-      showReps?: boolean
-      showWork?: boolean
-      showSets?: boolean
-      showDividers?: boolean
-      showTagPills?: boolean
-      showNoise?: boolean
-      colorCodeRests?: boolean
-      showBadge?: boolean
-      showHrBlock?: boolean
-      hrData?: { avgHr?: number | null; maxHr?: number | null; samples?: { t: number; hr: number }[] }
-      highlights?: Set<number>
-      previewEl?: HTMLImageElement
-    }
-  ) => {
-    if (!browser) return
-    const summary = buildWorkoutSummary(item.sets)
-    const { totalReps, totalWorkSeconds, totalSets } = computeTotals(item)
-    const filtered = (item.sets ?? []).filter((s) => (s.type ?? '').toLowerCase() !== 'prep')
-    const sets = mergeRests(filtered)
-    const rowHeight = 88
-    const maxRows = 28
-    const rowsForHeight = Math.min(sets.length || 1, maxRows)
-    const width = 1200
-    const pad = 60
-    const dividerGap = opts?.renderMode === 'summary' ? 0 : opts?.showDividers === false ? 0 : 18
-    let dividerCount = 0
-    if (!opts?.renderMode || opts.renderMode === 'detailed') {
-      if (opts?.showDividers ?? true) {
-        let prevRound: string | null = null
-        for (const s of sets.slice(0, rowsForHeight)) {
-          const curr = s.round_label ?? ''
-          if (curr && prevRound && curr !== prevRound) dividerCount += 1
-          if (curr) prevRound = curr
-        }
-      }
-    }
-    const renderSummary = opts?.renderMode === 'summary'
-    const headerBlock = 260
-    let rowsHeight = 0
-    if (renderSummary) {
-      const measureCtx = document.createElement('canvas').getContext('2d')
-      const chipH = 42
-      const outerPadX = 12
-      const pillPadX = 10
-      const innerGap = 10
-      if (measureCtx) {
-        const startX = pad + 52
-        const endX = width - pad - 52
-        const maxWidth = endX - startX
-        let y = 34 // after "Summary" title
-
-        const workText = (it: any) => {
-          const base = it.work || it.baseRaw || ''
-          return it.count && it.count > 1 ? `${it.count} × ${base}` : base
-        }
-
-        const measureChip = (it: any) => {
-          let w = outerPadX * 2
-          let hasPrior = false
-          if (it.label) {
-            measureCtx.font = '600 21px "Inter", system-ui, -apple-system, sans-serif'
-            w += measureCtx.measureText(it.label).width
-            hasPrior = true
-          }
-          const wText = workText(it)
-          if (wText) {
-            if (hasPrior) w += innerGap
-            measureCtx.font = '21px "Inter", system-ui, -apple-system, sans-serif'
-            w += measureCtx.measureText(wText).width + pillPadX * 2
-            hasPrior = true
-          }
-          if (it.on || it.off) {
-            if (hasPrior) w += innerGap
-            const on = (it.on || '').trim()
-            const off = (it.off || '').trim()
-            const restText = on && off ? `${on} / ${off}` : on || off
-            measureCtx.font = '21px "Inter", system-ui, -apple-system, sans-serif'
-            w += measureCtx.measureText(restText).width + pillPadX * 2
-          }
-          return w
-        }
-
-        summary.blocks.forEach((block) => {
-          y += 18 // block top gap
-          measureCtx.font = '24px "Inter", system-ui, -apple-system, sans-serif'
-          y += 28 // title height
-          let x = startX
-          block.items.forEach((it) => {
-            const w = measureChip(it)
-            if (x + w > startX + maxWidth) {
-              x = startX
-              y += chipH + 10
-            }
-            x += w + 10
-          })
-          y += chipH + 12
-        })
-        rowsHeight = y + 60
-      } else {
-        rowsHeight = 320
-      }
-    } else {
-      rowsHeight = rowsForHeight * rowHeight + dividerCount * dividerGap + 80
-    }
-
-    const height = Math.max(renderSummary ? 620 : 750, pad + headerBlock + rowsHeight + pad)
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-
-    const surface1 = getCssColor('--color-surface-1', '#0c1220')
-    const surface2 = getCssColor('--color-surface-2', '#0d2038')
-    const border = getCssColor('--color-border', 'rgba(255,255,255,0.12)')
-    const textPrimary = getCssColor('--color-text-primary', '#f8fbff')
-    const textMuted = getCssColor('--color-text-muted', 'rgba(255,255,255,0.7)')
-    const accent = getCssColor('--color-accent', '#4dabf7')
-    const isLightTheme = luminance(parseRgb(surface1)) > 0.5
-
-    // Background gradient
-    const gradient = ctx.createLinearGradient(0, 0, width, height)
-    gradient.addColorStop(0, surface2)
-    gradient.addColorStop(1, surface1)
-    ctx.fillStyle = gradient
-    ctx.fillRect(0, 0, width, height)
-
-    // Card container
-    const cardWidth = width - pad * 2
-    const cardHeight = height - pad * 2
-    ctx.fillStyle = 'rgba(255,255,255,0.06)'
-    ctx.strokeStyle = border
-    ctx.lineWidth = 2
-    const radius = 28
-    const r = radius
-    ctx.beginPath()
-    ctx.moveTo(pad + r, pad)
-    ctx.lineTo(pad + cardWidth - r, pad)
-    ctx.quadraticCurveTo(pad + cardWidth, pad, pad + cardWidth, pad + r)
-    ctx.lineTo(pad + cardWidth, pad + cardHeight - r)
-    ctx.quadraticCurveTo(pad + cardWidth, pad + cardHeight, pad + cardWidth - r, pad + cardHeight)
-    ctx.lineTo(pad + r, pad + cardHeight)
-    ctx.quadraticCurveTo(pad, pad + cardHeight, pad, pad + cardHeight - r)
-    ctx.lineTo(pad, pad + r)
-    ctx.quadraticCurveTo(pad, pad, pad + r, pad)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-
-    // HR helpers (used for tags positioning and block)
-    const hrSamplesPreview = opts?.hrData?.samples ?? []
-    const hrActive =
-      (opts?.showHrBlock ?? true) &&
-      opts?.hrData &&
-      (opts.hrData.avgHr || opts.hrData.maxHr || hrSamplesPreview.length)
-    const hrPanelW = 360
-    const hrPanelH = 170
-    const hrPanelX = pad + cardWidth - hrPanelW - 20
-    const hrPanelY = pad + 115
-
-    // Text helpers
-    const title = item.title ?? 'Workout'
-    const dateStr = formatDate(item.started_at || item.created_at)
-    const durationStr = formatShort(item.duration_s)
-    const tags = (item.tags ?? []).slice(0, 4)
-
-    ctx.fillStyle = textPrimary
-    ctx.font = 'bold 50px "Inter", system-ui, -apple-system, sans-serif'
-    ctx.fillText(title, pad + 36, pad + 80)
-
-    ctx.font = '25px "Inter", system-ui, -apple-system, sans-serif'
-    ctx.fillStyle = textMuted
-    ctx.fillText(dateStr, pad + 36, pad + 120)
-    if (durationStr) {
-      ctx.fillText(`Duration: ${durationStr}`, pad + 36, pad + 152)
-    }
-
-    // Stats pills
-    const pillY = pad + 190
-    const pills = []
-    if (opts?.showReps ?? true) pills.push({ label: 'Reps', value: totalReps ? totalReps.toString() : '-' })
-    if (opts?.showWork ?? true) pills.push({ label: 'Work time', value: totalWorkSeconds ? formatShort(totalWorkSeconds) : '-' })
-    if (opts?.showSets ?? true) pills.push({ label: 'Sets', value: totalSets ? totalSets.toString() : '-' })
-    let pillX = pad + 36
-    pills.forEach((p) => {
-      const text = `${p.label}: ${p.value}`
-      ctx.font = '22px "Inter", system-ui, -apple-system, sans-serif'
-      const w = ctx.measureText(text).width + 30
-      const h = 40
-      ctx.fillStyle = 'rgba(255,255,255,0.08)'
-      ctx.strokeStyle = 'rgba(255,255,255,0.15)'
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.roundRect(pillX, pillY, w, h, 14)
-      ctx.fill()
-      ctx.stroke()
-      ctx.fillStyle = textPrimary
-      ctx.fillText(text, pillX + 15, pillY + 27)
-      pillX += w + 14
-    })
-
-    // Tags
-    if (tags.length) {
-      ctx.font = '20px "Inter", system-ui, -apple-system, sans-serif'
-      const label = 'Tags:'
-      const labelW = ctx.measureText(label).width + 10
-      let tagY = hrActive ? hrPanelY + hrPanelH + 16 : pillY + 20
-      let tagX = hrActive ? hrPanelX + hrPanelW - 20 : pad + cardWidth - 52 // avoid overlapping HR card
-      // place from right to left
-      for (let i = tags.length - 1; i >= 0; i--) {
-        const txt = `#${tags[i]}`
-        const w = ctx.measureText(txt).width + 26
-        tagX -= w
-        if (opts?.showTagPills ?? true) {
-          ctx.fillStyle = 'rgba(255,255,255,0.1)'
-          ctx.strokeStyle = 'rgba(255,255,255,0.2)'
-          ctx.beginPath()
-          ctx.roundRect(tagX, tagY, w, 34, 12)
-          ctx.fill()
-          ctx.stroke()
-          ctx.fillStyle = textPrimary
-          ctx.fillText(txt, tagX + 12, tagY + 24)
-        } else {
-          ctx.fillStyle = textPrimary
-          ctx.fillText(txt, tagX, tagY + 24)
-        }
-        tagX -= 8
-      }
-      // label to the left of pills
-      tagX -= labelW
-      ctx.fillStyle = 'rgba(255,255,255,0.8)'
-      ctx.fillText(label, tagX, tagY + 24)
-    }
-
-    // HR block (top right)
-    if (hrActive && opts?.hrData) {
-      const hrSamples = opts.hrData.samples ?? []
-      if (opts.hrData.avgHr || opts.hrData.maxHr || hrSamples.length) {
-        const panelBg = isLightTheme ? 'rgba(0,0,0,0.03)' : toRgba(textPrimary, 0.05)
-        const panelBorder = isLightTheme ? 'rgba(0,0,0,0.14)' : toRgba(textPrimary, 0.12)
-        const plotBg = isLightTheme ? 'rgba(0,0,0,0.02)' : toRgba(textPrimary, 0.02)
-        const plotBorder = isLightTheme ? 'rgba(0,0,0,0.1)' : toRgba(textPrimary, 0.08)
-        const avgLineColor = isLightTheme ? 'rgba(0,0,0,0.35)' : toRgba(textMuted, 0.35)
-        const lineColor = isLightTheme ? 'rgba(0,0,0,0.75)' : toRgba(textPrimary, 0.9)
-        const maxDotColor = toRgba(accent, 0.9)
-
-        ctx.fillStyle = panelBg
-        ctx.strokeStyle = panelBorder
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        ctx.roundRect(hrPanelX, hrPanelY, hrPanelW, hrPanelH, 14)
-        ctx.fill()
-        ctx.stroke()
-        // header stats
-        ctx.font = '18px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillStyle = textMuted
-        ctx.fillText('HR', hrPanelX + 12, hrPanelY + 24)
-        ctx.textAlign = 'right'
-        ctx.fillText(
-          `${opts.hrData.avgHr ? `Avg ${opts.hrData.avgHr} bpm` : ''}${
-            opts.hrData.maxHr ? `  Max ${opts.hrData.maxHr} bpm` : ''
-          }`,
-          hrPanelX + hrPanelW - 12,
-          hrPanelY + 24
-        )
-        ctx.textAlign = 'left'
-        // plot area
-        const plotX = hrPanelX + 12
-        const plotY = hrPanelY + 36
-        const plotW = hrPanelW - 24
-        const plotH = hrPanelH - 48
-        ctx.fillStyle = plotBg
-        ctx.strokeStyle = plotBorder
-        ctx.beginPath()
-        ctx.roundRect(plotX, plotY, plotW, plotH, 12)
-        ctx.fill()
-        ctx.stroke()
-        if (hrSamples.length) {
-          const maxT = Math.max(...hrSamples.map((p) => p.t), 1)
-          const minHrRaw = Math.min(...hrSamples.map((p) => p.hr))
-          const maxHrRaw = Math.max(...hrSamples.map((p) => p.hr))
-          const padding = Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15))
-          const minHr = minHrRaw - padding
-          const maxHr = maxHrRaw + padding
-          const avgLine = opts.hrData.avgHr ?? null
-          const maxPoint = hrSamples.reduce((acc, p) => (p.hr > acc.hr ? p : acc), hrSamples[0])
-          // avg line
-          if (avgLine) {
-            const y =
-              plotY + plotH - ((avgLine - minHr) / Math.max(1, maxHr - minHr)) * plotH
-            ctx.strokeStyle = avgLineColor
-            ctx.setLineDash([4, 4])
-            ctx.beginPath()
-            ctx.moveTo(plotX, y)
-            ctx.lineTo(plotX + plotW, y)
-            ctx.stroke()
-            ctx.setLineDash([])
-          }
-          // polyline
-          ctx.strokeStyle = lineColor
-          ctx.lineWidth = 2
-          ctx.beginPath()
-          hrSamples.forEach((p, idx) => {
-            const x = plotX + (p.t / maxT) * plotW
-            const y = plotY + plotH - ((p.hr - minHr) / Math.max(1, maxHr - minHr)) * plotH
-            if (idx === 0) ctx.moveTo(x, y)
-            else ctx.lineTo(x, y)
-          })
-          ctx.stroke()
-          // max point
-          const mx = plotX + (maxPoint.t / maxT) * plotW
-          const my = plotY + plotH - ((maxPoint.hr - minHr) / Math.max(1, maxHr - minHr)) * plotH
-          ctx.fillStyle = maxDotColor
-          ctx.beginPath()
-          ctx.arc(mx, my, 4.5, 0, Math.PI * 2)
-          ctx.fill()
-        }
-      }
-    }
-
-    // Column measurements for rows
-    ctx.font = '21px "Inter", system-ui, -apple-system, sans-serif'
-    const longestRoundPx =
-      sets.reduce((max, s) => Math.max(max, ctx.measureText(s.round_label ?? '').width), 0) + 18
-    const roundCol = Math.max(90, Math.min(260, longestRoundPx + 12))
-    const durationCol = 130
-    const repsCol = 115
-    const weightCol = 125
-    const rpeCol = 110
-    const gutter = 8
-    const startX = pad + 52
-    const endX = pad + cardWidth - 52
-    const metricsWidth = durationCol + repsCol + weightCol + rpeCol + gutter * 4
-    const labelCol = Math.max(180, endX - startX - roundCol - metricsWidth - gutter * 3)
-
-    // Sets (capped for space)
-    const listY = pillY + 120
-
-    if (renderSummary) {
-      let yCursor = listY
-      ctx.font = '30px "Inter", system-ui, -apple-system, sans-serif'
-      ctx.fillStyle = textPrimary
-      ctx.fillText('Summary', startX, yCursor)
-      yCursor += 34
-      ctx.textBaseline = 'middle'
-      const maxWidth = endX - startX
-      const chipH = 42
-      const outerPadX = 12
-      const pillPadX = 10
-      const innerGap = 10
-      const workText = (it: any) => {
-        const base = it.work || it.baseRaw || ''
-        return it.count && it.count > 1 ? `${it.count} × ${base}` : base
-      }
-      const restTextFor = (it: any) => {
-        const on = (it.on || '').trim()
-        const off = (it.off || '').trim()
-        return on && off ? `${on} / ${off}` : on || off
-      }
-
-      summary.blocks.forEach((block) => {
-        yCursor += 18
-        ctx.font = '24px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillStyle = textPrimary
-        ctx.fillText(block.title, startX, yCursor)
-        yCursor += 28
-        let x = startX
-        ctx.font = '21px "Inter", system-ui, -apple-system, sans-serif'
-        block.items.forEach((it) => {
-          ctx.textBaseline = 'middle'
-          // measure width
-          let w = outerPadX * 2
-          let hasPrior = false
-          if (it.label) {
-            ctx.font = '600 21px "Inter", system-ui, -apple-system, sans-serif'
-            w += ctx.measureText(it.label).width
-            hasPrior = true
-          }
-          const wText = workText(it)
-          if (wText) {
-            if (hasPrior) w += innerGap
-            ctx.font = '21px "Inter", system-ui, -apple-system, sans-serif'
-            w += ctx.measureText(wText).width + pillPadX * 2
-            hasPrior = true
-          }
-          const restText = restTextFor(it)
-          if (restText) {
-            if (hasPrior) w += innerGap
-            ctx.font = '21px "Inter", system-ui, -apple-system, sans-serif'
-            w += ctx.measureText(restText).width + pillPadX * 2
-          }
-          if (x + w > startX + maxWidth) {
-            x = startX
-            yCursor += chipH + 10
-          }
-          // outer chip
-          ctx.fillStyle = 'rgba(255,255,255,0.08)'
-          ctx.strokeStyle = 'rgba(255,255,255,0.15)'
-          ctx.lineWidth = 1
-          ctx.beginPath()
-          ctx.roundRect(x, yCursor, w, chipH, 12)
-          ctx.fill()
-          ctx.stroke()
-          let cursor = x + outerPadX
-          const centerY = yCursor + chipH / 2
-          if (it.label) {
-            ctx.font = '600 21px "Inter", system-ui, -apple-system, sans-serif'
-            ctx.fillStyle = textPrimary
-            ctx.fillText(it.label, cursor, centerY + 1)
-            cursor += ctx.measureText(it.label).width
-            cursor += innerGap
-          }
-          if (wText) {
-            const pillW = ctx.measureText(wText).width + pillPadX * 2
-            const pillH = chipH - 10
-            ctx.fillStyle = 'rgba(255,255,255,0.12)'
-            ctx.strokeStyle = 'rgba(255,255,255,0.18)'
-            ctx.beginPath()
-            ctx.roundRect(cursor, yCursor + (chipH - pillH) / 2, pillW, pillH, 10)
-            ctx.fill()
-            ctx.stroke()
-            ctx.font = '21px "Inter", system-ui, -apple-system, sans-serif'
-            ctx.fillStyle = textPrimary
-            ctx.fillText(wText, cursor + pillPadX, centerY + 1)
-            cursor += pillW + innerGap
-          }
-          if (restText) {
-            const pillW = ctx.measureText(restText).width + pillPadX * 2
-            const pillH = chipH - 10
-            ctx.fillStyle = 'rgba(255,255,255,0.08)'
-            ctx.strokeStyle = 'rgba(255,255,255,0.15)'
-            ctx.beginPath()
-            ctx.roundRect(cursor, yCursor + (chipH - pillH) / 2, pillW, pillH, 10)
-            ctx.fill()
-            ctx.stroke()
-            ctx.font = '21px "Inter", system-ui, -apple-system, sans-serif'
-            const on = (it.on || '').trim()
-            const off = (it.off || '').trim()
-            ctx.fillStyle = textPrimary
-            if (on && off) {
-              const onW = ctx.measureText(on).width
-              ctx.fillText(on, cursor + pillPadX, centerY + 1)
-              const slash = ' / '
-              const slashW = ctx.measureText(slash).width
-              ctx.fillText(slash, cursor + pillPadX + onW, centerY + 1)
-              ctx.fillStyle = toRgba(textPrimary, 0.7)
-              ctx.fillText(off, cursor + pillPadX + onW + slashW, centerY + 1)
-            } else {
-              ctx.fillText(restText, cursor + pillPadX, centerY + 1)
-            }
-            cursor += pillW + innerGap
-          }
-          x += w + 10
-        })
-        yCursor += chipH + 12
-      })
-      ctx.textBaseline = 'alphabetic'
-    } else {
-      ctx.font = '30px "Inter", system-ui, -apple-system, sans-serif'
-      ctx.fillStyle = textPrimary
-      ctx.fillText('Session', startX, listY)
-      const rows = sets.slice(0, maxRows)
-      ctx.font = '21px "Inter", system-ui, -apple-system, sans-serif'
-      ctx.textBaseline = 'middle'
-      let lastRound = ''
-      let yCursor = listY + 38
-      rows.forEach((s, i) => {
-        const isRest = s.type && s.type !== 'work'
-        const roundLabel = !isRest ? s.round_label ?? '' : ''
-        if ((opts?.showDividers ?? true) && roundLabel && lastRound && roundLabel !== lastRound) {
-          yCursor += dividerGap
-          const lineWidth = 5
-          const lineRadius = 8
-          const dividerWidth = (endX - startX) * 0.7
-          const x = startX + (endX - startX - dividerWidth) / 2
-          const y = yCursor - dividerGap / 2 - lineWidth / 2
-          ctx.fillStyle = 'rgba(255,255,255,0.16)'
-          const w = dividerWidth
-          const h = lineWidth
-          ctx.beginPath()
-          ctx.moveTo(x + lineRadius, y)
-          ctx.lineTo(x + w - lineRadius, y)
-          ctx.quadraticCurveTo(x + w, y, x + w, y + lineRadius)
-          ctx.lineTo(x + w, y + h - lineRadius)
-          ctx.quadraticCurveTo(x + w, y + h, x + w - lineRadius, y + h)
-          ctx.lineTo(x + lineRadius, y + h)
-          ctx.quadraticCurveTo(x, y + h, x, y + h - lineRadius)
-          ctx.lineTo(x, y + lineRadius)
-          ctx.quadraticCurveTo(x, y, x + lineRadius, y)
-          ctx.closePath()
-          ctx.fill()
-        }
-        const rowTop = yCursor
-        const rowCenter = rowTop + rowHeight / 2
-        const label = isRest ? 'Rest' : s.set_label ?? s.round_label ?? `Set ${i + 1}`
-        const duration = s.duration_s ? formatShort(s.duration_s) : ''
-        const reps =
-          !isRest && s.reps !== null && s.reps !== undefined ? `${s.reps} reps` : ''
-        const weight =
-          !isRest && s.weight !== null && s.weight !== undefined ? `@ ${s.weight}` : ''
-        const rpe = !isRest && s.rpe !== null && s.rpe !== undefined ? `RPE ${s.rpe}` : ''
-        const isHighlighted = opts?.highlights ? opts.highlights.has(i) : false
-        lastRound = roundLabel || lastRound
-
-        // row background
-        const inset = 20
-        const restBg = opts?.colorCodeRests ?? true ? 'rgba(255, 170, 120, 0.12)' : 'rgba(255,255,255,0.07)'
-        const workBg = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.07)'
-        ctx.fillStyle = isHighlighted ? 'rgba(255,255,255,0.12)' : isRest ? restBg : workBg
-        ctx.fillRect(startX - inset, rowTop + 4, endX - startX + inset * 2, rowHeight - 10)
-
-        // Round
-        ctx.font = '23px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillStyle = textMuted
-        if (roundLabel) {
-          ctx.save()
-          ctx.beginPath()
-          ctx.rect(startX, rowTop - 8, roundCol, rowHeight + 10)
-          ctx.clip()
-          ctx.fillText(roundLabel, startX, rowCenter)
-          ctx.restore()
-        }
-
-        // Label
-        ctx.font = '25px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillStyle = isRest ? textMuted : textPrimary
-        const labelX = startX + roundCol + gutter
-        ctx.save()
-        ctx.beginPath()
-        ctx.rect(labelX, rowTop - 8, labelCol, rowHeight + 10)
-        ctx.clip()
-        ctx.fillText(label, labelX, rowCenter)
-        ctx.restore()
-
-        // Metrics columns (right aligned within fixed widths)
-        ctx.font = '25px "Inter", system-ui, -apple-system, sans-serif'
-        ctx.fillStyle = isRest ? textMuted : textPrimary
-        let metricX = endX
-        const drawMetric = (text: string, width: number) => {
-          ctx.save()
-          ctx.textAlign = 'right'
-          ctx.fillText(text, metricX, rowCenter)
-          ctx.restore()
-          metricX -= width + gutter
-        }
-        drawMetric(rpe ?? '', rpeCol)
-        drawMetric(weight ?? '', weightCol)
-        drawMetric(reps ?? '', repsCol)
-        drawMetric(duration ?? '', durationCol)
-        ctx.textAlign = 'left'
-        yCursor += rowHeight
-      })
-      ctx.textBaseline = 'alphabetic'
-    }
-
-    // Noise overlay
-    if (opts?.showNoise ?? true) {
-      const noiseDensity = 0.05
-      const particles = Math.floor(width * height * 0.00004)
-      ctx.fillStyle = 'rgba(255,255,255,' + noiseDensity + ')'
-      for (let i = 0; i < particles; i++) {
-        const x = Math.random() * width
-        const y = Math.random() * height
-        ctx.fillRect(x, y, 1, 1)
-      }
-    }
-
-    // Footer badge
-    if (opts?.showBadge ?? true) {
-      ctx.font = '16px "Inter", system-ui, -apple-system, sans-serif'
-      const badge = 'Logged with KB Suite'
-      const textW = ctx.measureText(badge).width
-      const w = textW + 22
-      const h = 30
-      const margin = 20
-      const x = pad + cardWidth - w - margin
-      const y = pad + cardHeight - h - margin
-      ctx.fillStyle = 'rgba(255,255,255,0.08)'
-      ctx.strokeStyle = 'rgba(255,255,255,0.18)'
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.roundRect(x, y, w, h, 10)
-      ctx.fill()
-      ctx.stroke()
-      ctx.fillStyle = 'rgba(255,255,255,0.9)'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(badge, x + w / 2, y + h / 2 + 1)
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'alphabetic'
-    }
-
-    const dataUrl = canvas.toDataURL('image/png')
-
-    if (opts?.previewEl) {
-      opts.previewEl.src = dataUrl
-      return
-    }
-    const link = document.createElement('a')
-    const slug = (title || 'workout')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-    link.download = `${slug || 'workout'}-share.png`
-    link.href = dataUrl
-    link.click()
-  }
-
   const deleteSet = (idx: number) => {
     editSets = editSets.filter((_, i) => i !== idx)
   }
@@ -2348,9 +1577,6 @@
     return () => observer.disconnect()
   })
 
-  $: hrRemoveSession = hrRemoveTarget ? items.find((i) => i.id === hrRemoveTarget) ?? null : null
-  $: confirmDeleteSession = confirmDeleteId ? items.find((i) => i.id === confirmDeleteId) ?? null : null
-
   const closeHrRemoveConfirm = () => {
     hrRemoveTarget = null
     hrRemoveError = ''
@@ -2369,7 +1595,18 @@
   const closeShareModal = () => {
     sharePreviewRequest++
     shareItem = null
-    sharePreviewUrl = ''
+  }
+
+  const saveShareCard = async () => {
+    if (shareSaving || shareRendering || !shareItem) return
+    shareSaving = true
+    try {
+      await downloadCard(shareCanvas, shareCard.title)
+    } catch {
+      pushToast('Failed to save the PNG. Please retry.', 'error')
+    } finally {
+      shareSaving = false
+    }
   }
 
   const closeInsightsModal = () => {
@@ -2380,117 +1617,446 @@
     templateModalOpen = false
   }
 
-  const refreshSharePreview = async () => {
-    if (!browser || !shareItem) return
+  const refreshSharePreview = async (item: CompletedWorkout, canvas: HTMLCanvasElement,
+    options: Parameters<typeof paintShareCard>[2], showHr: boolean) => {
     const request = ++sharePreviewRequest
-    const item = shareItem
-    if (shareShowHrBlock && (hrAttached[item.id] || hrSummary[item.id])) await loadHrDetails(item.id)
-    if (request !== sharePreviewRequest || shareItem?.id !== item.id) return
-    // Build rows exactly as the renderer uses (filtered/merged)
-    const filtered = (shareItem.sets ?? []).filter((s) => (s.type ?? '').toLowerCase() !== 'prep')
-    const merged = mergeRests(filtered)
-    sharePreviewRows = merged
-    const selectable = merged
-      .map((s, idx) => ({ s, idx }))
-      .filter(({ s }) => !s.type || s.type === 'work')
-      .map(({ s, idx }) => ({
-        label: s.set_label ?? s.round_label ?? `Set ${idx + 1}`,
-        index: idx
-      }))
-    shareSelectableRows = selectable
-    // prune highlights to valid indices
-    const valid = new Set(selectable.map((r) => r.index))
-    shareHighlights = new Set([...shareHighlights].filter((i) => valid.has(i)))
-    const img = new Image()
-    const hrData = hrDetails[shareItem.id] ?? hrSummary[shareItem.id]
-    await saveShareCard(shareItem, {
-      renderMode: shareRenderMode,
-      showReps: shareShowReps,
-      showWork: shareShowWork,
-      showSets: shareShowSets,
-      showDividers: shareShowDividers,
-      showTagPills: shareShowTagPills,
-      showNoise: shareShowNoise,
-      colorCodeRests: shareColorCodeRests,
-      showBadge: shareShowBadge,
-      showHrBlock: shareShowHrBlock,
-      hrData,
-      highlights: shareHighlightEnabled ? shareHighlights : new Set(),
-      previewEl: img
+    shareRendering = true
+    shareError = ''
+    try {
+      const needsHr = showHr && (hrAttached[item.id] || hrSummary[item.id]) && !hrDetails[item.id]
+      if (needsHr) await loadHrDetails(item.id)
+      await document.fonts.ready
+      if (request !== sharePreviewRequest || !canvas.isConnected) return
+      if (showHr) options.hr = hrDetails[item.id] ?? hrSummary[item.id]
+      paintShareCard(canvas, shareCard, options)
+    } catch {
+      if (request === sharePreviewRequest) shareError = 'Unable to draw this card.'
+    } finally {
+      if (request === sharePreviewRequest) shareRendering = false
+    }
+  }
+
+  let activeFilterCount = $derived((dateFilter !== 'all' ? 1 : 0) + (filterHasHr ? 1 : 0) + selectedTags.length)
+  $effect(() => {
+    if (browser && selectedDateKey && dayDetailEl && selectedDateKey !== lastScrolledDay) {
+      lastScrolledDay = selectedDateKey
+      requestAnimationFrame(() =>
+        dayDetailEl?.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' })
+      )
+    }
+  })
+  $effect(() => {
+    if (browser && compareModalOpen && compareTarget && compareResultsEl) {
+      compareResultsEl.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  })
+  let monthItems = $derived(visibleItems.filter((item) => {
+    const ts = item.started_at ?? item.created_at
+    if (!ts) return false
+    return dateMatchesMonth(ts, calendarMonth)
+  }))
+  let dailyBuckets = $derived((() => {
+    const buckets: Record<string, CompletedWorkout[]> = {}
+    visibleItems.forEach((item) => {
+      const ts = item.started_at ?? item.created_at
+      if (!ts) return
+      const key = dayKey(ts)
+      ;(buckets[key] ??= []).push(item)
     })
-    if (request === sharePreviewRequest && shareItem?.id === item.id) sharePreviewUrl = img.src
-  }
-
-  $: shareHighlightsKey = JSON.stringify([...shareHighlights])
-
-  $: if (shareItem) {
-    const longest =
-      shareItem.sets?.reduce((max, s) => Math.max(max, (s.round_label ?? '').length), 0) ?? 0
-    shareRoundCol = Math.max(80, Math.min(180, longest * 8 + 16))
-    // react to toggles as well
-    shareShowReps && shareShowWork && shareShowSets // no-op to create dependencies
-    shareShowDividers &&
-      shareShowTagPills &&
-      shareShowNoise &&
-      shareColorCodeRests &&
-      shareShowBadge &&
-      shareShowHrBlock &&
-      shareRenderMode
-    shareHighlightEnabled && shareHighlightsKey
-    refreshSharePreview()
-  }
+    return buckets
+  })())
+  let selectedDayItems =
+    $derived(selectedDateKey && dailyBuckets[selectedDateKey] ? dailyBuckets[selectedDateKey] : [])
+  $effect(() => {
+    mobileWeekStart = selectedDateKey ? startOfWeek(Date.parse(selectedDateKey)) : mobileWeekStart
+  })
+  let mobileWeekDays = $derived(Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(mobileWeekStart)
+    d.setDate(d.getDate() + i)
+    const ts = d.getTime()
+    return { key: dayKey(ts), label: d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' }) }
+  }))
+  $effect(() => {
+    if (shareItem && shareCanvas && $settings.theme) {
+      refreshSharePreview(shareItem, shareCanvas, {
+        renderMode: shareRenderMode,
+        showReps: shareShowReps,
+        showWork: shareShowWork,
+        showSets: shareShowSets,
+        showDividers: shareShowDividers,
+        showTagPills: shareShowTagPills,
+        showNoise: shareShowNoise,
+        colorCodeRests: shareColorCodeRests,
+        showBadge: shareShowBadge,
+        highlights: shareHighlightEnabled ? shareHighlights : undefined
+      }, shareShowHrBlock)
+    }
+  })
 </script>
+
+{#snippet sessionCard(item: CompletedWorkout)}
+    {const totals = $derived(computeTotals(item))}
+    {const isExpanded = $derived(editingId === item.id || expanded[item.id])}
+    {const summary = $derived(indexed(item).summary())}
+    <article class="card" {@attach fromAction(observeHr, () => item.id)} id={`cw-${item.id}`} inert={editingId === item.id && editSaving} aria-busy={editingId === item.id && editSaving}>
+      <div class="card-header two-col">
+        <div class="header-left">
+          {#if editingId === item.id}
+            <input
+              class="title-input"
+              bind:value={editTitle}
+              placeholder="Workout title"
+            />
+          {:else}
+            <h3>{item.title || 'Workout'}</h3>
+          {/if}
+          <div class="meta-row">
+            <span class="muted small">{formatDate(item.started_at || item.created_at)}</span>
+            {#if item.duration_s}
+              <span class="badge subtle">{formatDuration(item.duration_s)}</span>
+            {/if}
+            {#if item.tags?.length}
+              <div class="tag-row inline">
+                {#each item.tags as tag}
+                  <span class="tag-chip selected">{tag}</span>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        </div>
+        <div class="header-right">
+          <div class="summary-chips">
+            <span class="chip">{totals.totalSets || '-'} set{totals.totalSets === 1 ? '' : 's'}</span>
+            <span class="chip">{totals.totalReps || '-'} rep{totals.totalReps === 1 ? '' : 's'}</span>
+            <span class="chip">{formatShort(totals.totalWorkSeconds) || '-'} work</span>
+            {#if item.rpe}<span class="chip">RPE {item.rpe}</span>{/if}
+          </div>
+            {#if hrSummary[item.id]}
+              <div class="hr-card">
+                <div class="hr-card-top">
+                  <span class="hr-label">HR</span>
+                  <div class="hr-stats">
+                    {#if hrSummary[item.id].avgHr}<span>Avg {hrSummary[item.id].avgHr} bpm</span>{/if}
+                    {#if hrSummary[item.id].maxHr}<span>Max {hrSummary[item.id].maxHr} bpm</span>{/if}
+                  </div>
+                </div>
+              {#if hrDetails[item.id]?.samples && hrDetails[item.id]?.samples?.length}
+                {#key hrDetails[item.id]?.samples}
+                  {const s = $derived(hrDetails[item.id]?.samples ?? [])}
+                  {const maxT = $derived(Math.max(...s.map((p) => p.t), 1))}
+                  {const minHrRaw = $derived(Math.min(...s.map((p) => p.hr)))}
+                  {const maxHrRaw = $derived(Math.max(...s.map((p) => p.hr)))}
+                  {const padding = $derived(Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15)))}
+                  {const minHr = $derived(minHrRaw - padding)}
+                  {const maxHr = $derived(maxHrRaw + padding)}
+                  {const avgLine = $derived(hrSummary[item.id].avgHr ?? null)}
+                  {const maxPoint = $derived(s.reduce((acc, p) => (p.hr > acc.hr ? p : acc), s[0] ?? { t: 0, hr: 0 }))}
+                  <svg
+                    class="hr-spark"
+                    viewBox="0 0 320 120"
+                    preserveAspectRatio="none"
+                    style:--hr-spark-bg={hrSparkColors.bg}
+                    style:--hr-spark-border={hrSparkColors.border}
+                    style:--hr-spark-line={hrSparkColors.line}
+                    style:--hr-spark-avg={hrSparkColors.avg}
+                    style:--hr-spark-max={hrSparkColors.max}
+                  >
+                    {#if avgLine}
+                      <line
+                        class="avg-line"
+                        x1="0"
+                        x2="320"
+                        y1={120 - ((avgLine - minHr) / Math.max(1, maxHr - minHr)) * 120}
+                        y2={120 - ((avgLine - minHr) / Math.max(1, maxHr - minHr)) * 120}
+                        stroke-dasharray="4 4"
+                        stroke-width="1.25"
+                      />
+                    {/if}
+                    <polyline
+                      class="hr-line"
+                      fill="none"
+                      stroke-width="2"
+                      points={s
+                        .map((p) => {
+                          const x = (p.t / maxT) * 320
+                          const y = 120 - ((p.hr - minHr) / Math.max(1, maxHr - minHr)) * 120
+                          return `${x},${y}`
+                        })
+                        .join(' ')}
+                    />
+                    {#if s.length}
+                      <circle
+                        class="hr-max"
+                        cx={(maxPoint.t / maxT) * 320}
+                        cy={120 - ((maxPoint.hr - minHr) / Math.max(1, maxHr - minHr)) * 120}
+                        r="5"
+                      />
+                    {/if}
+                  </svg>
+              {/key}
+              {/if}
+            </div>
+          {/if}
+        </div>
+      </div>
+      {#if editingId !== item.id}
+        {@render sessionActions(item, !!isExpanded)}
+      {/if}
+      {#if !isExpanded}
+        {#if summary.blocks.length}
+          <SessionBlocks blocks={summary.blocks} />
+        {:else if summary.text}
+          <div class="compact-summary">
+            {#each summary.text.split('\n') as line}
+              <div class="summary-line">{line}</div>
+            {/each}
+          </div>
+        {/if}
+      {/if}
+      {#if editingId === item.id}
+        <details class="session-edit-details">
+          <summary>Session details <span class="muted small">Date, duration, notes and tags</span></summary>
+          <div class="meta-edit">
+          <label>
+            <span class="muted small">Started at</span>
+            <input type="datetime-local" bind:value={editStartedAt} />
+          </label>
+          <label>
+            <span class="muted small">Finished at</span>
+            <input type="datetime-local" bind:value={editFinishedAt} />
+          </label>
+          <label>
+            <span class="muted small">Duration (minutes)</span>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              inputmode="numeric"
+              enterkeyhint="next"
+              bind:value={editDurationMinutes}
+              placeholder="auto"
+            />
+          </label>
+          <label>
+            <span class="muted small">Session RPE</span>
+            <input
+              type="number"
+              min="1"
+              max="10"
+              step="1"
+              inputmode="numeric"
+              enterkeyhint="next"
+              bind:value={editRpe}
+              placeholder="1-10"
+            />
+          </label>
+            <label class="notes-field">
+              <span class="muted small">Notes</span>
+              <div class="notes-field__row">
+                <button class="ghost small" type="button" onclick={() => openNotesEditor(item)}>Open editor</button>
+              </div>
+              {#if editNotes.trim()}
+                <div class="notes-field__preview markdown collapsed">
+                  {@html renderMarkdownToHtml(editNotes)}
+                </div>
+              {:else}
+                <p class="muted tiny">No notes yet.</p>
+              {/if}
+            </label>
+          <label class="tags-field">
+            <span class="muted small">Tags</span>
+            <div class="tag-editor">
+              {#each editTags as tag}
+                <span class="tag-chip selected">
+                  {tag}
+                  <button class="ghost icon-btn" aria-label="Remove tag" onclick={() => removeTag(tag)}>
+                    ×
+                  </button>
+                </span>
+              {/each}
+              <div class="tag-input-wrap">
+                <input
+                  type="text"
+                  placeholder="Add tag"
+                  bind:value={newTagInput}
+                  onkeydown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      addTag()
+                    }
+                  }}
+                />
+                <button class="ghost small" type="button" onclick={addTag}>Add</button>
+              </div>
+            </div>
+          </label>
+        </div>
+        </details>
+        {:else}
+          {#if item.notes}
+            {const noteOpen = $derived(notesExpanded[item.id] ?? isExpanded)}
+            <div class="notes-block">
+              <div class="notes-block__head">
+                <span class="muted small">Notes</span>
+                <div class="notes-block__actions">
+                  <button
+                    class="ghost small icon-btn"
+                    type="button"
+                    aria-label={noteOpen ? 'Collapse notes' : 'Expand notes'}
+                    onclick={() => toggleNotesExpanded(item.id, isExpanded)}
+                  >
+                    {#if noteOpen}▲{:else}▼{/if}
+                  </button>
+                  <button class="ghost small" type="button" onclick={() => openNotesEditor(item)}>
+                    Edit notes
+                  </button>
+                </div>
+              </div>
+              <div class={['notes-markdown markdown', { collapsed: !noteOpen }]}>
+                {@html renderMarkdownToHtml(item.notes ?? '')}
+              </div>
+            </div>
+          {/if}
+        {/if}
+      {#if editingId === item.id}
+        <div class="sets">
+          <LiftFeedback entries={editSets}
+            onChange={(id,quality)=>editSets=editSets.map(row=>reviewedEntry(row,id,quality))} />
+          {#each editSets as set, idx}
+            <HistorySetEditor {set} index={idx} last={idx === editSets.length - 1}
+              onChange={(changes) => updateSetField(idx, changes)}
+              onCopy={() => copySet(idx)} onMove={(delta) => moveSet(idx, delta)}
+              onRemove={() => requestDeleteSet(idx)} />
+          {/each}
+          <div class="add-row">
+            <button class="ghost" onclick={() => addSet('work')}>Add work set</button>
+            <button class="ghost" onclick={() => addSet('rest')}>Add rest</button>
+            <button class="ghost" onclick={() => addSet('transition')}>Add transition</button>
+          </div>
+        </div>
+        <div class="actions">
+          <button
+            class="ghost"
+            onclick={() => {
+              uploadTargetId = item.id
+              if (fileInputEl) fileInputEl.click()
+            }}
+          >
+            {hrAttached[item.id] ? 'Replace HR file' : 'Attach HR file'}
+            {#if hrAttached[item.id]}<span class="hr-badge">Attached</span>{/if}
+          </button>
+          {#if hrAttached[item.id] || hrSummary[item.id]}
+            <button class="ghost danger" onclick={() => requestRemoveHrFile(item.id)}>Remove HR file</button>
+          {/if}
+          <button
+            class="danger destructive"
+            aria-label="Delete session"
+            onclick={() => (confirmDeleteId = item.id)}
+          >
+            <i class="ri-delete-bin-6-line"></i>
+          </button>
+        </div>
+      {:else}
+  {#if isExpanded}
+    {#if item.notes}
+      <p class="muted small">Notes: {item.notes}</p>
+    {/if}
+          <div class="sets">
+            {#each item.sets as set, idx}
+              {const isRest = $derived(set.type && set.type !== 'work')}
+              <div class={['set-row view-row', { 'rest-row': isRest }]}>
+                {#if isRest}
+                  <span class="muted small rest-label">
+                    Rest {set.duration_s ? `(${formatDuration(set.duration_s)})` : ''}
+                  </span>
+                {:else}
+                  <span class="muted small">{set.round_label ?? 'Round'}</span>
+                  <strong>{set.set_label ?? `Set ${idx + 1}`}</strong>
+                  <span class="muted small">
+                    {set.duration_s ? formatDuration(set.duration_s) : ''}
+                  </span>
+                  <span>{set.reps ?? '-'}</span>
+                  {#if set.weight}
+                    <span class="muted small">@ {set.weight}</span>
+                  {:else}
+                    <span></span>
+                  {/if}
+                  {#if set.rpe}
+                    <span class="muted small">RPE {set.rpe}</span>
+                  {:else}
+                    <span></span>
+                  {/if}
+                {/if}
+              </div>
+            {/each}
+          </div>
+
+          {#if uploadStatus[item.id]}
+            <p class="muted small">{uploadStatus[item.id]}</p>
+          {:else if hrAttached[item.id]}
+            <p class="muted small">HR file attached</p>
+          {/if}
+        {/if}
+      {/if}
+    </article>
+{/snippet}
 
 {#snippet sessionActions(item: CompletedWorkout, isExpanded: boolean)}
   <div class="card-actions-row">
-    <button class="ghost details-toggle" aria-expanded={isExpanded} on:click={() => toggleExpanded(item.id, !isExpanded)}>
+    <button class="ghost details-toggle" aria-expanded={isExpanded} onclick={() => toggleExpanded(item.id, !isExpanded)}>
+      <i aria-hidden="true" class={isExpanded ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"}></i>
       {isExpanded ? 'Hide details' : 'Details'}
     </button>
-    <button class="ghost" on:click={() => startEdit(item)}>Edit</button>
-    <button class="ghost" type="button" on:click={() => openNotesEditor(item)}>Notes</button>
+    <button class="ghost" onclick={() => startEdit(item)}><i aria-hidden="true" class="ri-pencil-line"></i> Edit</button>
+    <button class="ghost" type="button" onclick={() => openNotesEditor(item)}><i aria-hidden="true" class="ri-file-text-line"></i> Notes</button>
     <ActionMenu context={item.title || 'Workout'}>
-      <button type="button" on:click={() => {
+      <button type="button" onclick={() => {
+        shareCard = prepareShareCard(item, formatDate(item.started_at || item.created_at))
+        shareHighlights = new Set()
         shareItem = item
         shareShowReps = true
         shareShowWork = true
         shareShowSets = true
       }}>Share</button>
-      <button type="button" on:click={() => openCompareModal(item)}>Compare</button>
-      <button type="button" on:click={() => duplicateLog(item)}>Log again</button>
-      <button type="button" on:click={() => copySummary(item)}>Copy full log</button>
-      <button type="button" on:click={() => copyCompactSummary(item)}>Copy summary</button>
-      <button type="button" on:click={() => copyCsv(item)}>Copy CSV</button>
+      <button type="button" onclick={() => openCompareModal(item)}>Compare</button>
+      <button type="button" onclick={() => duplicateLog(item)}>Log again</button>
+      <button type="button" onclick={() => copySummary(item)}>Copy full log</button>
+      <button type="button" onclick={() => copyCompactSummary(item)}>Copy summary</button>
+      <button type="button" onclick={() => copyCsv(item)}>Copy CSV</button>
+      {#if item.has_wod}
+        <a href={'/wod?completed=' + encodeURIComponent(item.id)}>Open as WOD</a>
+      {/if}
       {#if item.workout_id}
-        <button type="button" on:click={() => loadInTimer(item)}>Start workout</button>
-        <button type="button" on:click={() => loadInBigPicture(item)}>Big Picture</button>
+        <button type="button" onclick={() => loadInTimer(item)}>Start workout</button>
+        <button type="button" onclick={() => loadInBigPicture(item)}>Big Picture</button>
       {/if}
       {#if hrSummary[item.id]}
-        <button type="button" on:click={() => openIntervalsModal(item)}>Intervals</button>
+        <button type="button" onclick={() => openIntervalsModal(item)}>Intervals</button>
       {/if}
-      <button type="button" on:click={() => {
+      <button type="button" onclick={() => {
         uploadTargetId = item.id
         fileInputEl?.click()
       }}>{hrAttached[item.id] ? 'Replace HR file' : 'Attach HR file'}</button>
       {#if hrAttached[item.id] || hrSummary[item.id]}
-        <button class="danger" type="button" on:click={() => requestRemoveHrFile(item.id)}>Remove HR file</button>
+        <button class="danger" type="button" onclick={() => requestRemoveHrFile(item.id)}>Remove HR file</button>
       {/if}
-      <button class="danger" type="button" on:click={() => (confirmDeleteId = item.id)}>Delete session</button>
+      <button class="danger" type="button" onclick={() => (confirmDeleteId = item.id)}>Delete session</button>
     </ActionMenu>
   </div>
 {/snippet}
 
-
-<div class="history-page" class:editing={editingId !== null}>
+<div class={['history-page', { editing: editingId !== null }]}>
   <header class="history-heading route-heading">
-    <div><p class="eyebrow">Training log</p><h1>History</h1><p class="route-description">Every session, and the progress behind it.</p></div>
+    <h1>History</h1>
     <div class="history-tools">
-      <button class="primary" on:click={createEmptyCompletedWorkout} disabled={loading}>Log workout</button>
+      <button class="primary" onclick={createEmptyCompletedWorkout} disabled={loading}><i class="ri-add-line" aria-hidden="true"></i> Log workout</button>
       <ActionMenu label="Tools" context="History">
-        <button type="button" on:click={() => (templateModalOpen = true)}>Log from template</button>
+        <a href="/wod">Build next WOD</a>
+        <button type="button" onclick={() => (templateModalOpen = true)}>Log from template</button>
         {#if items.length}
-          <button type="button" on:click={() => (insightsModalOpen = true)}>Insights</button>
+          <button type="button" onclick={() => (insightsModalOpen = true)}>Insights</button>
         {/if}
-        <button type="button" on:click={() => (window.location.href = '/interval-analysis')}>Interval analysis</button>
+        <button type="button" onclick={() => (window.location.href = '/interval-analysis')}>Interval analysis</button>
       </ActionMenu>
     </div>
   </header>
@@ -2500,22 +2066,22 @@
   {:else if error}
     <p class="error">{error}</p>
   {:else if items.length === 0}
-    <div class="empty-state"><i class="ri-history-line" aria-hidden="true"></i><h2>Your history starts here</h2><p>Finish a workout or log a session you have already completed.</p><button class="primary" on:click={() => templateModalOpen = true}>Log from template</button></div>
+    <div class="empty-state"><i class="ri-history-line" aria-hidden="true"></i><h2>Your history starts here</h2><p>Finish a workout or log a session you have already completed.</p><button class="primary" onclick={() => templateModalOpen = true}>Log from template</button></div>
   {:else}
     <div class="history-filter-bar">
       <div class="filter-search-row">
         <label class="search-field"><i class="ri-search-line" aria-hidden="true"></i>
           <input type="search" placeholder="Search your sessions" aria-label="Search history" bind:value={searchTerm} />
         </label>
-        <button class="ghost filter-toggle" type="button" aria-expanded={filtersOpen} aria-controls="history-filters" on:click={() => filtersOpen = !filtersOpen}>
+        <button class="ghost filter-toggle" type="button" aria-expanded={filtersOpen} aria-controls="history-filters" onclick={() => filtersOpen = !filtersOpen}>
           <i class="ri-equalizer-line" aria-hidden="true"></i> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
         </button>
         <div class="view-toggle" aria-label="History view">
-          <button class:active={viewMode === 'list'} aria-pressed={viewMode === 'list'} on:click={() => (viewMode = 'list')}>List</button>
-          <button class:active={viewMode === 'calendar'} aria-pressed={viewMode === 'calendar'} on:click={() => (viewMode = 'calendar')}>Calendar</button>
+          <button class={{ active: viewMode === 'list' }} aria-pressed={viewMode === 'list'} onclick={() => (viewMode = 'list')}>List</button>
+          <button class={{ active: viewMode === 'calendar' }} aria-pressed={viewMode === 'calendar'} onclick={() => (viewMode = 'calendar')}>Calendar</button>
         </div>
       </div>
-      <div id="history-filters" class="filter-options" class:open={filtersOpen}>
+      <div id="history-filters" class={['filter-options', { open: filtersOpen }]}>
         <label>Date range
           <select bind:value={dateFilter} aria-label="Date range"><option value="all">All time</option><option value="7">Past 7 days</option><option value="30">Past 30 days</option></select>
         </label>
@@ -2529,23 +2095,23 @@
         <label class="inline-filter"><input type="checkbox" bind:checked={filterHasHr} /> Has heart rate</label>
         {#if availableTags.length}
           <div class="tag-filter" aria-label="Filter by tag">
-            {#each availableTags as tag}<button class:selected={selectedTags.includes(tag)} class="tag-chip" type="button" aria-pressed={selectedTags.includes(tag)} on:click={() => toggleFilterTag(tag)}>{tag}</button>{/each}
+            {#each availableTags as tag}<button class={['tag-chip', { selected: selectedTags.includes(tag) }]} type="button" aria-pressed={selectedTags.includes(tag)} onclick={() => toggleFilterTag(tag)}>{tag}</button>{/each}
           </div>
         {/if}
       </div>
       <div class="filter-result">
-        <span>{visibleItems.length} of {items.length} sessions</span>
-        {#if activeFilterCount || searchTerm}<button class="ghost small" type="button" on:click={clearFilters}>Clear filters</button>{/if}
+        <span>{visibleItems.length} of {items.length} session{items.length === 1 ? '' : 's'}</span>
+        {#if activeFilterCount || searchTerm}<button class="ghost small" type="button" onclick={clearFilters}>Clear filters</button>{/if}
       </div>
     </div>
 
     {#if viewMode === 'calendar'}
-      <section class="calendar-shell" bind:this={calendarShellEl} role="presentation" on:mouseleave={() => setHoverWorkout(null)}>
+      <section class="calendar-shell" bind:this={calendarShellEl} role="presentation" onmouseleave={() => setHoverWorkout(null)}>
         <div class="week-head mobile-only">
           <div class="month-nav">
-            <button class="ghost" on:click={() => shiftWeek(-1)}>←</button>
+            <button class="ghost" onclick={() => shiftWeek(-1)}>←</button>
             <strong>{weekLabel(mobileWeekStart)}</strong>
-            <button class="ghost" on:click={() => shiftWeek(1)}>→</button>
+            <button class="ghost" onclick={() => shiftWeek(1)}>→</button>
           </div>
           <p class="muted small">
             Showing {mobileWeekDays.reduce((total, day) => total + (dailyBuckets[day.key]?.length ?? 0), 0)} sessions this week (filters applied).
@@ -2553,12 +2119,11 @@
         </div>
         <div class="week-list mobile-only">
           {#each mobileWeekDays as dayInfo}
-            {@const itemsForDay = dailyBuckets[dayInfo.key] ?? []}
+            {const itemsForDay = $derived(dailyBuckets[dayInfo.key] ?? [])}
             <button
               type="button"
-              class="week-row"
-              class:active={selectedDateKey === dayInfo.key}
-              on:click={() => selectDate(dayInfo.key)}
+              class={['week-row', { active: selectedDateKey === dayInfo.key }]}
+              onclick={() => selectDate(dayInfo.key)}
             >
               <div class="week-row__label">
                 <span class="week-row__day">{dayInfo.label}</span>
@@ -2569,8 +2134,8 @@
               {#if itemsForDay.length}
                 <div class="week-row__items">
                   {#each itemsForDay as it}
-                    {@const dur = it.duration_s || 0}
-                    {@const hrTag = hrAttached[it.id] || hrSummary[it.id]}
+                    {const dur = $derived(it.duration_s || 0)}
+                    {const hrTag = $derived(hrAttached[it.id] || hrSummary[it.id])}
                     <div class="week-row__item">
                       <span class="dot" style={`opacity:${Math.min(1, dur / 3600 + 0.3)}`}></span>
                       <span class="week-row__title">{it.title || 'Workout'}</span>
@@ -2590,9 +2155,9 @@
 
         <div class="calendar-head">
           <div class="month-nav">
-            <button class="ghost" on:click={() => moveMonth(-1)}>←</button>
+            <button class="ghost" onclick={() => moveMonth(-1)}>←</button>
             <strong>{monthLabel(calendarMonth)}</strong>
-            <button class="ghost" on:click={() => moveMonth(1)}>→</button>
+            <button class="ghost" onclick={() => moveMonth(1)}>→</button>
           </div>
           <p class="muted small">
             Showing {monthItems.length} session{monthItems.length === 1 ? '' : 's'} in this month (filters applied).
@@ -2610,15 +2175,14 @@
             <div class="day empty"></div>
           {/each}
           {#each Array(daysInMonth(calendarMonth)).fill(0).map((_, i) => i + 1) as day}
-            {@const key = dayKey(new Date(new Date(calendarMonth).getFullYear(), new Date(calendarMonth).getMonth(), day).getTime())}
-            {@const itemsForDay = dailyBuckets[key] ?? []}
-            {@const colIndex = (startOfMonthWeekday(calendarMonth) + day - 1) % 7}
+            {const key = $derived(dayKey(new Date(new Date(calendarMonth).getFullYear(), new Date(calendarMonth).getMonth(), day).getTime()))}
+            {const itemsForDay = $derived(dailyBuckets[key] ?? [])}
+            {const colIndex = $derived((startOfMonthWeekday(calendarMonth) + day - 1) % 7)}
             <button
               type="button"
-              class="day"
-              class:active={selectedDateKey === key}
-              on:click={() => selectDate(key)}
-              on:mouseenter={(event) =>
+              class={['day', { active: selectedDateKey === key }]}
+              onclick={() => selectDate(key)}
+              onmouseenter={(event) =>
                 setHoverWorkout(
                   itemsForDay[0] ?? null,
                   colIndex >= 4 ? 'right' : 'left',
@@ -2636,12 +2200,12 @@
               {#if itemsForDay.length}
                 <div class="day-list">
                 {#each itemsForDay as it}
-                  {@const dur = it.duration_s || 0}
-                  {@const hrTag = hrAttached[it.id] || hrSummary[it.id]}
+                  {const dur = $derived(it.duration_s || 0)}
+                  {const hrTag = $derived(hrAttached[it.id] || hrSummary[it.id])}
                   <div
                     class="day-row"
                     title={`${it.title || 'Workout'}${dur ? ` · ${formatShort(dur)}` : ''}${hrTag ? ' · HR attached' : ''}`}
-                    on:mouseenter={(event) =>
+                    onmouseenter={(event) =>
                       setHoverWorkout(it, colIndex >= 4 ? 'right' : 'left', event.currentTarget as HTMLElement)
                     }
                     role="presentation"
@@ -2663,12 +2227,7 @@
       </div>
       {#if hoverWorkout}
         <div
-          class="hover-card"
-          class:visible={!!hoverWorkout}
-          class:left={hoverAlignX === 'left'}
-          class:right={hoverAlignX === 'right'}
-          class:above={hoverAlignY === 'above'}
-          class:below={hoverAlignY === 'below'}
+          class={['hover-card', { visible: !!hoverWorkout, left: hoverAlignX === 'left', right: hoverAlignX === 'right', above: hoverAlignY === 'above', below: hoverAlignY === 'below' }]}
           style={`left:${hoverLeft}px; top:${hoverTop}px;`}
         >
           <div class="hover-head">
@@ -2702,15 +2261,15 @@
                   </div>
                   {#if hrDetails[hoverWorkout.id]?.samples?.length}
                     {#key hrDetails[hoverWorkout.id]?.samples}
-                      {@const s = hrDetails[hoverWorkout.id]?.samples ?? []}
-                      {@const maxT = Math.max(...s.map((p) => p.t), 1)}
-                      {@const minHrRaw = Math.min(...s.map((p) => p.hr))}
-                      {@const maxHrRaw = Math.max(...s.map((p) => p.hr))}
-                      {@const padding = Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15))}
-                      {@const minHr = minHrRaw - padding}
-                      {@const maxHr = maxHrRaw + padding}
-                      {@const avgLine = hrSummary[hoverWorkout.id].avgHr ?? null}
-                      {@const maxPoint = s.reduce((acc, p) => (p.hr > acc.hr ? p : acc), s[0] ?? { t: 0, hr: 0 })}
+                      {const s = $derived(hrDetails[hoverWorkout.id]?.samples ?? [])}
+                      {const maxT = $derived(Math.max(...s.map((p) => p.t), 1))}
+                      {const minHrRaw = $derived(Math.min(...s.map((p) => p.hr)))}
+                      {const maxHrRaw = $derived(Math.max(...s.map((p) => p.hr)))}
+                      {const padding = $derived(Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15)))}
+                      {const minHr = $derived(minHrRaw - padding)}
+                      {const maxHr = $derived(maxHrRaw + padding)}
+                      {const avgLine = $derived(hrSummary[hoverWorkout.id].avgHr ?? null)}
+                      {const maxPoint = $derived(s.reduce((acc, p) => (p.hr > acc.hr ? p : acc), s[0] ?? { t: 0, hr: 0 }))}
                       <svg
                         class="hr-spark hover-spark"
                         viewBox="0 0 260 90"
@@ -2760,47 +2319,7 @@
             </div>
           </div>
           {#if hoverSummary.length}
-            <div class="compact-summary rich planner-summary hover-summary">
-              {#each hoverSummary as block}
-                <div class="summary-block">
-                  <div class="summary-title">
-                    {#if block.items?.length && block.items[0]?.count && block.items[0].count > 1}
-                      <span class="chip-pill pill-count">{block.items[0].count} ×</span>
-                    {/if}
-                    {block.title}
-                  </div>
-                  {#if block.items?.length}
-                    <div class="summary-items">
-                      {#each block.items as it}
-                        <span class="summary-chip fancy">
-                          {#if it.label}<span class="chip-label">{it.label}</span>{/if}
-                          {#if it.count && it.count > 1}
-                            <span class="chip-pill pill-count">{it.count} ×</span>
-                          {/if}
-                          {#if it.work}
-                            <span class="chip-pill">
-                              <span>{it.work}</span>
-                            </span>
-                          {/if}
-                          {#if it.on || it.off}
-                            <span class="chip-pill pill-rest">
-                              {#if it.on}<span class="on">{it.on}</span>{/if}
-                              {#if it.off}
-                                <span class="divider">/</span>
-                                <span class="off">{it.off}</span>
-                              {/if}
-                            </span>
-                          {/if}
-                          {#if !it.label && !it.work && !it.on && !it.off}
-                            <span>{it.baseRaw}</span>
-                          {/if}
-                        </span>
-                      {/each}
-                    </div>
-                  {/if}
-                </div>
-              {/each}
-            </div>
+            <SessionBlocks blocks={hoverSummary} compact />
           {/if}
         </div>
       {/if}
@@ -2814,723 +2333,35 @@
             <span class="muted small">({selectedDayItems.length} session{selectedDayItems.length === 1 ? '' : 's'})</span>
           </h4>
           <div class="list compact-list">
-            {#each selectedDayItems as item}
-              {@const totals = computeTotals(item)}
-              {@const isExpanded = editingId === item.id || expanded[item.id]}
-              {@const summary = buildWorkoutSummary(item.sets)}
-              <article class="card" use:observeHr={item.id} id={`cw-${item.id}`} inert={editingId === item.id && editSaving} aria-busy={editingId === item.id && editSaving}>
-                <div class="card-header two-col">
-                  <div class="header-left">
-                    {#if editingId === item.id}
-                      <input
-                        class="title-input"
-                        bind:value={editTitle}
-                        placeholder="Workout title"
-                      />
-                    {:else}
-                      <h3>{item.title || 'Workout'}</h3>
-                    {/if}
-                    <div class="meta-row">
-                      <span class="muted small">{formatDate(item.started_at || item.created_at)}</span>
-                      {#if item.duration_s}
-                        <span class="badge subtle">{formatDuration(item.duration_s)}</span>
-                      {/if}
-                    </div>
-                    {#if item.tags?.length}
-                      <div class="tag-row inline">
-                        {#each item.tags as tag}
-                          <span class="tag-chip selected">{tag}</span>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                  <div class="header-right">
-                    <div class="summary-chips">
-                      <span class="chip">{totals.totalSets || '-'} sets</span>
-                      <span class="chip">{totals.totalReps || '-'} reps</span>
-                      <span class="chip">{formatShort(totals.totalWorkSeconds) || '-'} work</span>
-                      {#if item.rpe}<span class="chip">RPE {item.rpe}</span>{/if}
-                      {#if hrSummary[item.id]}
-                        <span class="chip hr">
-                          HR {hrSummary[item.id].avgHr ?? '-'} / {hrSummary[item.id].maxHr ?? '-'}
-                        </span>
-                      {/if}
-                    </div>
-	                    {#if hrSummary[item.id]}
-	                      <div class="hr-card">
-	                        <div class="hr-card-top">
-	                          <span class="muted small">HR</span>
-	                          <div class="hr-stats">
-	                            {#if hrSummary[item.id].avgHr}<span>Avg {hrSummary[item.id].avgHr} bpm</span>{/if}
-	                            {#if hrSummary[item.id].maxHr}<span>Max {hrSummary[item.id].maxHr} bpm</span>{/if}
-	                          </div>
-	                        </div>
-                        {#if hrDetails[item.id]?.samples && hrDetails[item.id]?.samples?.length}
-                          {#key hrDetails[item.id]?.samples}
-                            {@const s = hrDetails[item.id]?.samples ?? []}
-                            {@const maxT = Math.max(...s.map((p) => p.t), 1)}
-                            {@const minHrRaw = Math.min(...s.map((p) => p.hr))}
-                            {@const maxHrRaw = Math.max(...s.map((p) => p.hr))}
-                            {@const padding = Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15))}
-                            {@const minHr = minHrRaw - padding}
-                            {@const maxHr = maxHrRaw + padding}
-                            {@const avgLine = hrSummary[item.id].avgHr ?? null}
-                            {@const maxPoint = s.reduce((acc, p) => (p.hr > acc.hr ? p : acc), s[0] ?? { t: 0, hr: 0 })}
-                            <svg
-                              class="hr-spark"
-                              viewBox="0 0 320 120"
-                              preserveAspectRatio="none"
-                              style:--hr-spark-bg={hrSparkColors.bg}
-                              style:--hr-spark-border={hrSparkColors.border}
-                              style:--hr-spark-line={hrSparkColors.line}
-                              style:--hr-spark-avg={hrSparkColors.avg}
-                              style:--hr-spark-max={hrSparkColors.max}
-                            >
-                              {#if avgLine}
-                                <line
-                                  class="avg-line"
-                                  x1="0"
-                                  x2="320"
-                                  y1={120 - ((avgLine - minHr) / Math.max(1, maxHr - minHr)) * 120}
-                                  y2={120 - ((avgLine - minHr) / Math.max(1, maxHr - minHr)) * 120}
-                                  stroke-dasharray="4 4"
-                                  stroke-width="1.25"
-                                />
-                              {/if}
-                              <polyline
-                                class="hr-line"
-                                fill="none"
-                                stroke-width="2"
-                                points={s
-                                  .map((p) => {
-                                    const x = (p.t / maxT) * 320
-                                    const y = 120 - ((p.hr - minHr) / Math.max(1, maxHr - minHr)) * 120
-                                    return `${x},${y}`
-                                  })
-                                  .join(' ')}
-                              />
-                              {#if s.length}
-                                <circle
-                                  class="hr-max"
-                                  cx={(maxPoint.t / maxT) * 320}
-                                  cy={120 - ((maxPoint.hr - minHr) / Math.max(1, maxHr - minHr)) * 120}
-                                  r="5"
-                                />
-                              {/if}
-                            </svg>
-                        {/key}
-                        {/if}
-                      </div>
-                    {/if}
-                  </div>
-                </div>
-                {#if editingId !== item.id}
-                  {@render sessionActions(item, !!isExpanded)}
-                {/if}
-                {#if !isExpanded}
-                  {#if summary.blocks.length}
-                    <div class="compact-summary rich">
-                      {#each summary.blocks as block}
-                        <div class="summary-block">
-                          <div class="summary-title">{block.title}</div>
-                          {#if block.items?.length}
-                        <div class="summary-items">
-                          {#each block.items as it}
-                            <span class="summary-chip fancy">
-                              {#if it.label}<span class="chip-label">{it.label}</span>{/if}
-                              {#if it.work}
-                                <span class="chip-pill">
-                                  {#if it.count && it.count > 1}<span class="count">{it.count} ×</span>{/if}
-                                  <span>{it.work}</span>
-                                </span>
-                              {:else if it.count && it.count > 1}
-                                <span class="chip-pill">
-                                  <span class="count">{it.count} ×</span>
-                                </span>
-                              {/if}
-                              {#if it.on || it.off}
-                                <span class="chip-pill pill-rest">
-                                  {#if it.on}<span class="on">{it.on}</span>{/if}
-                                  {#if it.off}
-                                    <span class="divider">/</span>
-                                    <span class="off">{it.off}</span>
-                                  {/if}
-                                </span>
-                              {/if}
-                              {#if !it.label && !it.work && !it.on && !it.off}
-                                {#if it.count && it.count > 1}<span class="chip-pill"><span class="count">{it.count} ×</span></span>{/if}
-                                <span>{it.baseRaw}</span>
-                              {/if}
-                            </span>
-                          {/each}
-                        </div>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
-                  {:else if summary.text}
-                    <div class="compact-summary">
-                      {#each summary.text.split('\n') as line}
-                        <div class="summary-line">{line}</div>
-                      {/each}
-                    </div>
-                  {/if}
-                {/if}
-                {#if editingId === item.id}
-                  <details class="session-edit-details">
-                    <summary>Session details <span class="muted small">Date, duration, notes and tags</span></summary>
-                    <div class="meta-edit">
-                    <label>
-                      <span class="muted small">Started at</span>
-                      <input type="datetime-local" bind:value={editStartedAt} />
-                    </label>
-                    <label>
-                      <span class="muted small">Finished at</span>
-                      <input type="datetime-local" bind:value={editFinishedAt} />
-                    </label>
-                    <label>
-                      <span class="muted small">Duration (minutes)</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        inputmode="numeric"
-                        enterkeyhint="next"
-                        bind:value={editDurationMinutes}
-                        placeholder="auto"
-                      />
-                    </label>
-                    <label>
-                      <span class="muted small">Session RPE</span>
-                      <input
-                        type="number"
-                        min="1"
-                        max="10"
-                        step="1"
-                        inputmode="numeric"
-                        enterkeyhint="next"
-                        bind:value={editRpe}
-                        placeholder="1-10"
-                      />
-                    </label>
-	                    <label class="notes-field">
-	                      <span class="muted small">Notes</span>
-	                      <div class="notes-field__row">
-	                        <button class="ghost small" type="button" on:click={() => openNotesEditor(item)}>Open editor</button>
-	                      </div>
-	                      {#if editNotes.trim()}
-	                        <div class="notes-field__preview markdown collapsed">
-	                          {@html renderMarkdownToHtml(editNotes)}
-	                        </div>
-	                      {:else}
-	                        <p class="muted tiny">No notes yet.</p>
-	                      {/if}
-	                    </label>
-                    <label class="tags-field">
-                      <span class="muted small">Tags</span>
-                      <div class="tag-editor">
-                        {#each editTags as tag}
-                          <span class="tag-chip selected">
-                            {tag}
-                            <button class="ghost icon-btn" aria-label="Remove tag" on:click={() => removeTag(tag)}>
-                              ×
-                            </button>
-                          </span>
-                        {/each}
-                        <div class="tag-input-wrap">
-                          <input
-                            type="text"
-                            placeholder="Add tag"
-                            bind:value={newTagInput}
-                            on:keydown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault()
-                                addTag()
-                              }
-                            }}
-                          />
-                          <button class="ghost small" type="button" on:click={addTag}>Add</button>
-                        </div>
-                      </div>
-                    </label>
-                  </div>
-                  </details>
-	                {:else}
-	                  {#if item.notes}
-	                    {@const noteOpen = notesExpanded[item.id] ?? isExpanded}
-	                    <div class="notes-block">
-	                      <div class="notes-block__head">
-	                        <span class="muted small">Notes</span>
-	                        <div class="notes-block__actions">
-	                          <button
-	                            class="ghost small icon-btn"
-	                            type="button"
-	                            aria-label={noteOpen ? 'Collapse notes' : 'Expand notes'}
-	                            on:click={() => toggleNotesExpanded(item.id, isExpanded)}
-	                          >
-	                            {#if noteOpen}▲{:else}▼{/if}
-	                          </button>
-	                          <button class="ghost small" type="button" on:click={() => openNotesEditor(item)}>
-	                            Edit notes
-	                          </button>
-	                        </div>
-	                      </div>
-	                      <div class="notes-markdown markdown" class:collapsed={!noteOpen}>
-	                        {@html renderMarkdownToHtml(item.notes ?? '')}
-	                      </div>
-	                    </div>
-	                  {/if}
-	                {/if}
-                {#if editingId === item.id}
-                  <div class="sets">
-                    {#each editSets as set, idx}
-                      <HistorySetEditor {set} index={idx} last={idx === editSets.length - 1}
-                        on:change={(event) => updateSetField(idx, event.detail)}
-                        on:copy={() => copySet(idx)} on:move={(event) => moveSet(idx, event.detail)}
-                        on:remove={() => requestDeleteSet(idx)} />
-                    {/each}
-                    <div class="add-row">
-                      <button class="ghost" on:click={() => addSet('work')}>Add work set</button>
-                      <button class="ghost" on:click={() => addSet('rest')}>Add rest</button>
-                      <button class="ghost" on:click={() => addSet('transition')}>Add transition</button>
-                    </div>
-                  </div>
-                  <div class="actions">
-                    <button
-                      class="ghost"
-                      on:click={() => {
-                        uploadTargetId = item.id
-                        if (fileInputEl) fileInputEl.click()
-                      }}
-                    >
-                      {hrAttached[item.id] ? 'Replace HR file' : 'Attach HR file'}
-                      {#if hrAttached[item.id]}<span class="hr-badge">Attached</span>{/if}
-                    </button>
-                    {#if hrAttached[item.id] || hrSummary[item.id]}
-                      <button class="ghost danger" on:click={() => requestRemoveHrFile(item.id)}>Remove HR file</button>
-                    {/if}
-                    <button
-                      class="danger destructive"
-                      aria-label="Delete session"
-                      on:click={() => (confirmDeleteId = item.id)}
-                    >
-                      <i class="ri-delete-bin-6-line"></i>
-                    </button>
-                  </div>
-                {:else}
-            {#if isExpanded}
-              {#if item.notes}
-                <p class="muted small">Notes: {item.notes}</p>
-              {/if}
-                    <div class="sets">
-                      {#each item.sets as set, idx}
-                        {@const isRest = set.type && set.type !== 'work'}
-                        <div class="set-row view-row" class:rest-row={isRest}>
-                          {#if isRest}
-                            <span class="muted small rest-label">
-                              Rest {set.duration_s ? `(${formatDuration(set.duration_s)})` : ''}
-                            </span>
-                          {:else}
-                            <span class="muted small">{set.round_label ?? 'Round'}</span>
-                            <strong>{set.set_label ?? `Set ${idx + 1}`}</strong>
-                            <span class="muted small">
-                              {set.duration_s ? formatDuration(set.duration_s) : ''}
-                            </span>
-                            <span>{set.reps ?? '-'}</span>
-                            {#if set.weight}
-                              <span class="muted small">@ {set.weight}</span>
-                            {:else}
-                              <span></span>
-                            {/if}
-                            {#if set.rpe}
-                              <span class="muted small">RPE {set.rpe}</span>
-                            {:else}
-                              <span></span>
-                            {/if}
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
-
-                    {#if uploadStatus[item.id]}
-                      <p class="muted small">{uploadStatus[item.id]}</p>
-                    {:else if hrAttached[item.id]}
-                      <p class="muted small">HR file attached</p>
-                    {/if}
-                  {/if}
-                {/if}
-              </article>
+            {#each selectedDayItems as item (item.id)}
+              {@render sessionCard(item)}
             {/each}
           </div>
         {/if}
       </div>
     {:else if visibleItems.length === 0}
-      <div class="empty-state"><h2>No matching sessions</h2><p>Try a different search or clear your filters.</p><button class="ghost" on:click={clearFilters}>Clear filters</button></div>
+      <div class="empty-state"><h2>No matching sessions</h2><p>Try a different search or clear your filters.</p><button class="ghost" onclick={clearFilters}>Clear filters</button></div>
     {:else}
       <div class="list">
-        {#each visibleItems as item}
-        {@const totals = computeTotals(item)}
-        {@const isExpanded = editingId === item.id || expanded[item.id]}
-        {@const summary = buildWorkoutSummary(item.sets)}
-        <article class="card" use:observeHr={item.id} id={`cw-${item.id}`} inert={editingId === item.id && editSaving} aria-busy={editingId === item.id && editSaving}>
-          <div class="card-header two-col">
-            <div class="header-left">
-              {#if editingId === item.id}
-                <input
-                  class="title-input"
-                  bind:value={editTitle}
-                  placeholder="Workout title"
-                />
-              {:else}
-                <h3>{item.title || 'Workout'}</h3>
-              {/if}
-              <div class="meta-row">
-                <span class="muted small">{formatDate(item.started_at || item.created_at)}</span>
-                {#if item.duration_s}
-                  <span class="badge subtle">{formatDuration(item.duration_s)}</span>
-                {/if}
-              </div>
-              {#if item.tags?.length}
-                <div class="tag-row inline">
-                  {#each item.tags as tag}
-                    <span class="tag-chip selected">{tag}</span>
-                  {/each}
-                </div>
-              {/if}
-            </div>
-            <div class="header-right">
-              <div class="summary-chips">
-                <span class="chip">{totals.totalSets || '-'} sets</span>
-                <span class="chip">{totals.totalReps || '-'} reps</span>
-                <span class="chip">{formatShort(totals.totalWorkSeconds) || '-'} work</span>
-                {#if item.rpe}<span class="chip">RPE {item.rpe}</span>{/if}
-                {#if hrSummary[item.id]}
-                  <span class="chip hr">
-                    HR {hrSummary[item.id].avgHr ?? '-'} / {hrSummary[item.id].maxHr ?? '-'}
-                  </span>
-                {/if}
-              </div>
-	              {#if hrSummary[item.id]}
-	                <div class="hr-card">
-	                  <div class="hr-card-top">
-	                    <span class="muted small">HR</span>
-	                    <div class="hr-stats">
-	                      {#if hrSummary[item.id].avgHr}<span>Avg {hrSummary[item.id].avgHr} bpm</span>{/if}
-	                      {#if hrSummary[item.id].maxHr}<span>Max {hrSummary[item.id].maxHr} bpm</span>{/if}
-	                    </div>
-	                  </div>
-                  {#if hrDetails[item.id]?.samples && hrDetails[item.id]?.samples?.length}
-                    {#key hrDetails[item.id]?.samples}
-                      {@const s = hrDetails[item.id]?.samples ?? []}
-                      {@const maxT = Math.max(...s.map((p) => p.t), 1)}
-                      {@const minHrRaw = Math.min(...s.map((p) => p.hr))}
-                      {@const maxHrRaw = Math.max(...s.map((p) => p.hr))}
-                      {@const padding = Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15))}
-                      {@const minHr = minHrRaw - padding}
-                      {@const maxHr = maxHrRaw + padding}
-                      {@const avgLine = hrSummary[item.id].avgHr ?? null}
-                      {@const maxPoint = s.reduce((acc, p) => (p.hr > acc.hr ? p : acc), s[0] ?? { t: 0, hr: 0 })}
-                      <svg
-                        class="hr-spark"
-                        viewBox="0 0 320 120"
-                        preserveAspectRatio="none"
-                        style:--hr-spark-bg={hrSparkColors.bg}
-                        style:--hr-spark-border={hrSparkColors.border}
-                        style:--hr-spark-line={hrSparkColors.line}
-                        style:--hr-spark-avg={hrSparkColors.avg}
-                        style:--hr-spark-max={hrSparkColors.max}
-                      >
-                        {#if avgLine}
-                          <line
-                            class="avg-line"
-                            x1="0"
-                            x2="320"
-                            y1={120 - ((avgLine - minHr) / Math.max(1, maxHr - minHr)) * 120}
-                            y2={120 - ((avgLine - minHr) / Math.max(1, maxHr - minHr)) * 120}
-                            stroke-dasharray="4 4"
-                            stroke-width="1.25"
-                          />
-                        {/if}
-                        <polyline
-                          class="hr-line"
-                          fill="none"
-                          stroke-width="2"
-                          points={s
-                            .map((p) => {
-                              const x = (p.t / maxT) * 320
-                              const y = 120 - ((p.hr - minHr) / Math.max(1, maxHr - minHr)) * 120
-                              return `${x},${y}`
-                            })
-                            .join(' ')}
-                        />
-                        {#if s.length}
-                          <circle
-                            class="hr-max"
-                            cx={(maxPoint.t / maxT) * 320}
-                            cy={120 - ((maxPoint.hr - minHr) / Math.max(1, maxHr - minHr)) * 120}
-                            r="5"
-                          />
-                        {/if}
-                      </svg>
-                  {/key}
-                  {/if}
-                </div>
-              {/if}
-            </div>
-          </div>
-          {#if editingId !== item.id}
-	            {@render sessionActions(item, !!isExpanded)}
-          {/if}
-            {#if !isExpanded}
-              {#if summary.blocks.length}
-                <div class="compact-summary rich">
-                  {#each summary.blocks as block}
-                    <div class="summary-block">
-                      <div class="summary-title">{block.title}</div>
-                      {#if block.items?.length}
-                        <div class="summary-items">
-                          {#each block.items as it}
-                            <span class="summary-chip fancy">
-                              {#if it.label}<span class="chip-label">{it.label}</span>{/if}
-                              {#if it.work}
-                                <span class="chip-pill">
-                                  {#if it.count && it.count > 1}<span class="count">{it.count} ×</span>{/if}
-                                  <span>{it.work}</span>
-                                </span>
-                              {:else if it.count && it.count > 1}
-                                <span class="chip-pill">
-                                  <span class="count">{it.count} ×</span>
-                                </span>
-                              {/if}
-                              {#if it.on || it.off}
-                                <span class="chip-pill pill-rest">
-                                  {#if it.on}<span class="on">{it.on}</span>{/if}
-                                  {#if it.off}
-                                    <span class="divider">/</span>
-                                    <span class="off">{it.off}</span>
-                                  {/if}
-                                </span>
-                              {/if}
-                              {#if !it.label && !it.work && !it.on && !it.off}
-                                {#if it.count && it.count > 1}<span class="chip-pill"><span class="count">{it.count} ×</span></span>{/if}
-                                <span>{it.baseRaw}</span>
-                              {/if}
-                            </span>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  {/each}
-              </div>
-            {:else if summary.text}
-              <div class="compact-summary">
-                {#each summary.text.split('\n') as line}
-                  <div class="summary-line">{line}</div>
-                {/each}
-              </div>
-            {/if}
-          {/if}
-          {#if editingId === item.id}
-            <details class="session-edit-details">
-                    <summary>Session details <span class="muted small">Date, duration, notes and tags</span></summary>
-                    <div class="meta-edit">
-              <label>
-                <span class="muted small">Started at</span>
-                <input type="datetime-local" bind:value={editStartedAt} />
-              </label>
-              <label>
-                <span class="muted small">Finished at</span>
-                <input type="datetime-local" bind:value={editFinishedAt} />
-              </label>
-              <label>
-                <span class="muted small">Duration (minutes)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  inputmode="numeric"
-                  enterkeyhint="next"
-                  bind:value={editDurationMinutes}
-                  placeholder="auto"
-                />
-              </label>
-              <label>
-                <span class="muted small">Session RPE</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="10"
-                  step="1"
-                  inputmode="numeric"
-                  enterkeyhint="next"
-                  bind:value={editRpe}
-                  placeholder="1-10"
-                />
-              </label>
-	              <label class="notes-field">
-	                <span class="muted small">Notes</span>
-	                <div class="notes-field__row">
-	                  <button class="ghost small" type="button" on:click={() => openNotesEditor(item)}>Open editor</button>
-	                </div>
-	                {#if editNotes.trim()}
-	                  <div class="notes-field__preview markdown collapsed">
-	                    {@html renderMarkdownToHtml(editNotes)}
-	                  </div>
-	                {:else}
-	                  <p class="muted tiny">No notes yet.</p>
-	                {/if}
-	              </label>
-              <label class="tags-field">
-                <span class="muted small">Tags</span>
-                <div class="tag-editor">
-                  {#each editTags as tag}
-                    <span class="tag-chip selected">
-                      {tag}
-                      <button class="ghost icon-btn" aria-label="Remove tag" on:click={() => removeTag(tag)}>
-                        ×
-                      </button>
-                    </span>
-                  {/each}
-                  <div class="tag-input-wrap">
-                    <input
-                      type="text"
-                      placeholder="Add tag"
-                      bind:value={newTagInput}
-                      on:keydown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault()
-                          addTag()
-                        }
-                      }}
-                    />
-                    <button class="ghost small" type="button" on:click={addTag}>Add</button>
-                  </div>
-                </div>
-              </label>
-            </div>
-                  </details>
-		          {:else}
-		            {#if item.notes}
-		              {@const noteOpen = notesExpanded[item.id] ?? isExpanded}
-		              <div class="notes-block">
-		                <div class="notes-block__head">
-		                  <span class="muted small">Notes</span>
-		                  <div class="notes-block__actions">
-		                    <button
-		                      class="ghost small icon-btn"
-		                      type="button"
-		                      aria-label={noteOpen ? 'Collapse notes' : 'Expand notes'}
-		                      on:click={() => toggleNotesExpanded(item.id, isExpanded)}
-		                    >
-		                      {#if noteOpen}▲{:else}▼{/if}
-		                    </button>
-		                    <button class="ghost small" type="button" on:click={() => openNotesEditor(item)}>
-		                      Edit notes
-		                    </button>
-		                  </div>
-		                </div>
-		                <div class="notes-markdown markdown" class:collapsed={!noteOpen}>
-		                  {@html renderMarkdownToHtml(item.notes ?? '')}
-		                </div>
-		              </div>
-		            {/if}
-		          {/if}
-          {#if editingId === item.id}
-            <div class="sets">
-                    {#each editSets as set, idx}
-                      <HistorySetEditor {set} index={idx} last={idx === editSets.length - 1}
-                        on:change={(event) => updateSetField(idx, event.detail)}
-                        on:copy={() => copySet(idx)} on:move={(event) => moveSet(idx, event.detail)}
-                        on:remove={() => requestDeleteSet(idx)} />
-                    {/each}
-              <div class="add-row">
-                <button class="ghost" on:click={() => addSet('work')}>Add work set</button>
-                <button class="ghost" on:click={() => addSet('rest')}>Add rest</button>
-                <button class="ghost" on:click={() => addSet('transition')}>Add transition</button>
-              </div>
-            </div>
-            <div class="actions">
-              <button
-                class="ghost"
-                on:click={() => {
-                  uploadTargetId = item.id
-                  if (fileInputEl) fileInputEl.click()
-                }}
-              >
-                {hrAttached[item.id] ? 'Replace HR file' : 'Attach HR file'}
-                {#if hrAttached[item.id]}<span class="hr-badge">Attached</span>{/if}
-              </button>
-              {#if hrAttached[item.id] || hrSummary[item.id]}
-                <button class="ghost danger" on:click={() => requestRemoveHrFile(item.id)}>Remove HR file</button>
-              {/if}
-                        <button
-                          class="danger destructive"
-                          aria-label="Delete session"
-                          on:click={() => (confirmDeleteId = item.id)}
-                        >
-                          <i class="ri-delete-bin-6-line"></i>
-                        </button>
-            </div>
-          {:else}
-            {#if isExpanded}
-              {#if item.notes}
-                <p class="muted small">Notes: {item.notes}</p>
-              {/if}
-              <div class="sets">
-                {#each item.sets as set, idx}
-                  {@const isRest = set.type && set.type !== 'work'}
-                  <div class="set-row view-row" class:rest-row={isRest}>
-                    {#if isRest}
-                      <span class="muted small rest-label">
-                        Rest {set.duration_s ? `(${formatDuration(set.duration_s)})` : ''}
-                      </span>
-                    {:else}
-                      <span class="muted small">{set.round_label ?? 'Round'}</span>
-                      <strong>{set.set_label ?? `Set ${idx + 1}`}</strong>
-                      <span class="muted small">
-                        {set.duration_s ? formatDuration(set.duration_s) : ''}
-                      </span>
-                      <span>{set.reps ?? '-'}</span>
-                      {#if set.weight}
-                        <span class="muted small">@ {set.weight}</span>
-                      {:else}
-                        <span></span>
-                      {/if}
-                      {#if set.rpe}
-                        <span class="muted small">RPE {set.rpe}</span>
-                      {:else}
-                        <span></span>
-                      {/if}
-                    {/if}
-                  </div>
-                {/each}
-              </div>
-
-              {#if uploadStatus[item.id]}
-                <p class="muted small">{uploadStatus[item.id]}</p>
-              {:else if hrAttached[item.id]}
-                <p class="muted small">HR file attached</p>
-              {/if}
-            {/if}
-          {/if}
-        </article>
+        {#each visibleItems as item (item.id)}
+        {@render sessionCard(item)}
       {/each}
       </div>
     {/if}
   {/if}
 
   {#if compareModalOpen && compareSource}
-    {@const srcTotals = compareSourceTotals ?? ensureCompareTotals(compareSource)}
-    {@const srcSummary = buildWorkoutSummary(compareSource.sets)}
+    {const srcTotals = $derived(compareSourceTotals ?? ensureCompareTotals(compareSource))}
+    {const srcSummary = $derived(indexed(compareSource).summary())}
     <div
       class="modal-backdrop"
       role="button"
       tabindex="0"
       aria-label="Close modal"
-      on:click={closeCompareModal}
-      on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeCompareModal()}
+      onclick={closeCompareModal}
+      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeCompareModal()}
     ></div>
-    <div class="compare-modal" use:modal={{ onClose: closeCompareModal }}>
+    <div class="compare-modal" role="dialog" aria-modal="true" aria-label="Compare workouts" {@attach modal(() => ({ onClose: closeCompareModal }))}>
       <header class="compare-head">
         <div>
           <p class="eyebrow">Compare workouts</p>
@@ -3545,61 +2376,23 @@
           </p>
         </div>
         <div class="compare-head__actions">
-          <button class="ghost small" on:click={swapCompareSides} disabled={!compareTarget}>
+          <button class="ghost small" onclick={swapCompareSides} disabled={!compareTarget}>
             Swap sides
           </button>
-          <button class="ghost small" on:click={closeCompareModal} aria-label="Close">✕</button>
+          <button class="ghost small" onclick={closeCompareModal} aria-label="Close">✕</button>
         </div>
       </header>
       <div class="compare-top">
         <div class="compare-card">
           <div class="summary-chips">
-            <span class="chip">{srcTotals.totalSets || '-'} sets</span>
-            <span class="chip">{srcTotals.totalReps || '-'} reps</span>
+            <span class="chip">{srcTotals.totalSets || '-'} set{srcTotals.totalSets === 1 ? '' : 's'}</span>
+            <span class="chip">{srcTotals.totalReps || '-'} rep{srcTotals.totalReps === 1 ? '' : 's'}</span>
             <span class="chip">{formatShort(srcTotals.totalWorkSeconds) || '-'} work</span>
             {#if srcTotals.tonnage}<span class="chip">{formatTonnage(srcTotals.tonnage)} load</span>{/if}
             {#if compareSource.rpe}<span class="chip">RPE {compareSource.rpe}</span>{/if}
           </div>
           {#if srcSummary.blocks.length}
-            <div class="compact-summary rich">
-              {#each srcSummary.blocks as block}
-                <div class="summary-block">
-                  <div class="summary-title">{block.title}</div>
-                  {#if block.items?.length}
-                    <div class="summary-items">
-                      {#each block.items as it}
-                        <span class="summary-chip fancy">
-                          {#if it.label}<span class="chip-label">{it.label}</span>{/if}
-                          {#if it.work}
-                            <span class="chip-pill">
-                              {#if it.count && it.count > 1}<span class="count">{it.count} ×</span>{/if}
-                              <span>{it.work}</span>
-                            </span>
-                          {:else if it.count && it.count > 1}
-                            <span class="chip-pill">
-                              <span class="count">{it.count} ×</span>
-                            </span>
-                          {/if}
-                          {#if it.on || it.off}
-                            <span class="chip-pill pill-rest">
-                              {#if it.on}<span class="on">{it.on}</span>{/if}
-                              {#if it.off}
-                                <span class="divider">/</span>
-                                <span class="off">{it.off}</span>
-                              {/if}
-                            </span>
-                          {/if}
-                          {#if !it.label && !it.work && !it.on && !it.off}
-                            {#if it.count && it.count > 1}<span class="chip-pill"><span class="count">{it.count} ×</span></span>{/if}
-                            <span>{it.baseRaw}</span>
-                          {/if}
-                        </span>
-                      {/each}
-                    </div>
-                  {/if}
-                </div>
-              {/each}
-            </div>
+            <SessionBlocks blocks={srcSummary.blocks} />
           {/if}
         </div>
         <div class="compare-suggestions">
@@ -3617,7 +2410,7 @@
           {:else}
             <div class="suggestion-list">
               {#each compareSuggestions as suggestion}
-                {@const t = suggestion.totals ?? ensureCompareTotals(suggestion.workout)}
+                {const t = $derived(suggestion.totals ?? ensureCompareTotals(suggestion.workout))}
                 <article class="suggestion-card">
                   <div class="suggestion-top">
                     <div>
@@ -3634,14 +2427,14 @@
                     </span>
                   </div>
                   <div class="summary-chips">
-                    <span class="chip">{t.totalSets || '-'} sets</span>
-                    <span class="chip">{t.totalReps || '-'} reps</span>
+                    <span class="chip">{t.totalSets || '-'} set{t.totalSets === 1 ? '' : 's'}</span>
+                    <span class="chip">{t.totalReps || '-'} rep{t.totalReps === 1 ? '' : 's'}</span>
                     <span class="chip">{formatShort(t.totalWorkSeconds) || '-'} work</span>
                     {#if t.tonnage}<span class="chip">{formatTonnage(t.tonnage)} load</span>{/if}
                     {#if suggestion.workout.rpe}<span class="chip">RPE {suggestion.workout.rpe}</span>{/if}
                   </div>
                   <div class="mini-buttons">
-                    <button class="primary small" on:click={() => chooseCompareTarget(suggestion.workout, suggestion.totals)}>
+                    <button class="primary small" onclick={() => chooseCompareTarget(suggestion.workout, suggestion.totals)}>
                       Compare this
                     </button>
                   </div>
@@ -3663,8 +2456,8 @@
         {#if compareManualOptions.length}
           <div class="manual-list">
             {#each compareManualOptions as it}
-              {@const t = ensureCompareTotals(it)}
-              <button class="manual-row" on:click={() => chooseCompareTarget(it, t)}>
+              {const t = $derived(ensureCompareTotals(it))}
+              <button class="manual-row" onclick={() => chooseCompareTarget(it, t)}>
                 <div class="manual-row__body">
                   <strong>{it.title || 'Workout'}</strong>
                   <p class="muted tiny">
@@ -3673,8 +2466,8 @@
                   </p>
                 </div>
                 <div class="summary-chips">
-                  <span class="chip">{t.totalSets || '-'} sets</span>
-                  <span class="chip">{t.totalReps || '-'} reps</span>
+                  <span class="chip">{t.totalSets || '-'} set{t.totalSets === 1 ? '' : 's'}</span>
+                  <span class="chip">{t.totalReps || '-'} rep{t.totalReps === 1 ? '' : 's'}</span>
                   {#if t.totalWorkSeconds}<span class="chip">{formatShort(t.totalWorkSeconds)}</span>{/if}
                 </div>
               </button>
@@ -3685,32 +2478,32 @@
         {/if}
       </div>
       {#if compareTarget}
-        {@const tgtSummary = buildWorkoutSummary(compareTarget.sets)}
-        {@const tgtTotals = compareTargetTotals ?? ensureCompareTotals(compareTarget)}
-        {@const deltaSets = formatDelta(srcTotals.totalSets, tgtTotals.totalSets)}
-        {@const deltaReps = formatDelta(srcTotals.totalReps, tgtTotals.totalReps)}
-        {@const deltaWork = formatDelta(srcTotals.totalWorkSeconds, tgtTotals.totalWorkSeconds)}
-        {@const deltaLoad = formatDelta(srcTotals.tonnage, tgtTotals.tonnage)}
-        {@const deltaAvgWeight = formatDelta(srcTotals.avgWeight, tgtTotals.avgWeight)}
-        {@const deltaDuration = formatDelta(compareSource.duration_s, compareTarget.duration_s)}
-        {@const deltaRpe = formatDelta(compareSource.rpe, compareTarget.rpe)}
-        {@const srcHr = hrDetails[compareSource.id] ?? hrSummary[compareSource.id]}
-        {@const tgtHr = hrDetails[compareTarget.id] ?? hrSummary[compareTarget.id]}
-        {@const deltaAvgHr = formatDelta(srcHr?.avgHr, tgtHr?.avgHr)}
-        {@const deltaMaxHr = formatDelta(srcHr?.maxHr, tgtHr?.maxHr)}
-        {@const sharedHrRange = compareHrSharedScale
+        {const tgtSummary = $derived(indexed(compareTarget).summary())}
+        {const tgtTotals = $derived(compareTargetTotals ?? ensureCompareTotals(compareTarget))}
+        {const deltaSets = $derived(formatDelta(srcTotals.totalSets, tgtTotals.totalSets))}
+        {const deltaReps = $derived(formatDelta(srcTotals.totalReps, tgtTotals.totalReps))}
+        {const deltaWork = $derived(formatDelta(srcTotals.totalWorkSeconds, tgtTotals.totalWorkSeconds))}
+        {const deltaLoad = $derived(formatDelta(srcTotals.tonnage, tgtTotals.tonnage))}
+        {const deltaAvgWeight = $derived(formatDelta(srcTotals.avgWeight, tgtTotals.avgWeight))}
+        {const deltaDuration = $derived(formatDelta(compareSource.duration_s, compareTarget.duration_s))}
+        {const deltaRpe = $derived(formatDelta(compareSource.rpe, compareTarget.rpe))}
+        {const srcHr = $derived(hrDetails[compareSource.id] ?? hrSummary[compareSource.id])}
+        {const tgtHr = $derived(hrDetails[compareTarget.id] ?? hrSummary[compareTarget.id])}
+        {const deltaAvgHr = $derived(formatDelta(srcHr?.avgHr, tgtHr?.avgHr))}
+        {const deltaMaxHr = $derived(formatDelta(srcHr?.maxHr, tgtHr?.maxHr))}
+        {const sharedHrRange = $derived(compareHrSharedScale
           ? computeHrSharedRange(hrDetails[compareSource.id]?.samples, hrDetails[compareTarget.id]?.samples)
-          : null}
+          : null)}
         <div class="compare-results" bind:this={compareResultsEl}>
           <div class="compare-metrics">
             <div class="metric-row">
               <div class="metric-label">Sets</div>
               <div class="metric-values">
                 <span class="metric-target">{tgtTotals.totalSets ?? '-'}</span>
-                <span class:up={Number(deltaSets) > 0} class:down={Number(deltaSets) < 0} class="metric-arrow">→</span>
+                <span class={['metric-arrow', { up: Number(deltaSets) > 0, down: Number(deltaSets) < 0 }]}>→</span>
                 <span class="metric-source">{srcTotals.totalSets ?? '-'}</span>
                 {#if deltaSets}
-                  <span class:up={Number(deltaSets) > 0} class:down={Number(deltaSets) < 0} class="delta">
+                  <span class={['delta', { up: Number(deltaSets) > 0, down: Number(deltaSets) < 0 }]}>
                     {deltaSets}
                   </span>
                 {/if}
@@ -3720,10 +2513,10 @@
               <div class="metric-label">Reps</div>
               <div class="metric-values">
                 <span class="metric-target">{tgtTotals.totalReps ?? '-'}</span>
-                <span class:up={Number(deltaReps) > 0} class:down={Number(deltaReps) < 0} class="metric-arrow">→</span>
+                <span class={['metric-arrow', { up: Number(deltaReps) > 0, down: Number(deltaReps) < 0 }]}>→</span>
                 <span class="metric-source">{srcTotals.totalReps ?? '-'}</span>
                 {#if deltaReps}
-                  <span class:up={Number(deltaReps) > 0} class:down={Number(deltaReps) < 0} class="delta">
+                  <span class={['delta', { up: Number(deltaReps) > 0, down: Number(deltaReps) < 0 }]}>
                     {deltaReps}
                   </span>
                 {/if}
@@ -3733,10 +2526,10 @@
               <div class="metric-label">Work time</div>
               <div class="metric-values">
                 <span class="metric-target">{formatShort(tgtTotals.totalWorkSeconds) || '-'}</span>
-                <span class:up={Number(deltaWork) > 0} class:down={Number(deltaWork) < 0} class="metric-arrow">→</span>
+                <span class={['metric-arrow', { up: Number(deltaWork) > 0, down: Number(deltaWork) < 0 }]}>→</span>
                 <span class="metric-source">{formatShort(srcTotals.totalWorkSeconds) || '-'}</span>
                 {#if deltaWork}
-                  <span class:up={Number(deltaWork) > 0} class:down={Number(deltaWork) < 0} class="delta">
+                  <span class={['delta', { up: Number(deltaWork) > 0, down: Number(deltaWork) < 0 }]}>
                     {deltaWork}
                   </span>
                 {/if}
@@ -3746,10 +2539,10 @@
               <div class="metric-label">Load</div>
               <div class="metric-values">
                 <span class="metric-target">{formatTonnage(tgtTotals.tonnage)}</span>
-                <span class:up={Number(deltaLoad) > 0} class:down={Number(deltaLoad) < 0} class="metric-arrow">→</span>
+                <span class={['metric-arrow', { up: Number(deltaLoad) > 0, down: Number(deltaLoad) < 0 }]}>→</span>
                 <span class="metric-source">{formatTonnage(srcTotals.tonnage)}</span>
                 {#if deltaLoad}
-                  <span class:up={Number(deltaLoad) > 0} class:down={Number(deltaLoad) < 0} class="delta">
+                  <span class={['delta', { up: Number(deltaLoad) > 0, down: Number(deltaLoad) < 0 }]}>
                     {deltaLoad}
                   </span>
                 {/if}
@@ -3759,10 +2552,10 @@
               <div class="metric-label">Avg weight</div>
               <div class="metric-values">
                 <span class="metric-target">{tgtTotals.avgWeight ? tgtTotals.avgWeight.toFixed(1) : '-'}</span>
-                <span class:up={Number(deltaAvgWeight) > 0} class:down={Number(deltaAvgWeight) < 0} class="metric-arrow">→</span>
+                <span class={['metric-arrow', { up: Number(deltaAvgWeight) > 0, down: Number(deltaAvgWeight) < 0 }]}>→</span>
                 <span class="metric-source">{srcTotals.avgWeight ? srcTotals.avgWeight.toFixed(1) : '-'}</span>
                 {#if deltaAvgWeight}
-                  <span class:up={Number(deltaAvgWeight) > 0} class:down={Number(deltaAvgWeight) < 0} class="delta">
+                  <span class={['delta', { up: Number(deltaAvgWeight) > 0, down: Number(deltaAvgWeight) < 0 }]}>
                     {deltaAvgWeight}
                   </span>
                 {/if}
@@ -3772,10 +2565,10 @@
               <div class="metric-label">Duration</div>
               <div class="metric-values">
                 <span class="metric-target">{compareTarget.duration_s ? formatDuration(compareTarget.duration_s) : '-'}</span>
-                <span class:up={Number(deltaDuration) > 0} class:down={Number(deltaDuration) < 0} class="metric-arrow">→</span>
+                <span class={['metric-arrow', { up: Number(deltaDuration) > 0, down: Number(deltaDuration) < 0 }]}>→</span>
                 <span class="metric-source">{compareSource.duration_s ? formatDuration(compareSource.duration_s) : '-'}</span>
                 {#if deltaDuration}
-                  <span class:up={Number(deltaDuration) > 0} class:down={Number(deltaDuration) < 0} class="delta">
+                  <span class={['delta', { up: Number(deltaDuration) > 0, down: Number(deltaDuration) < 0 }]}>
                     {deltaDuration}
                   </span>
                 {/if}
@@ -3785,10 +2578,10 @@
               <div class="metric-label">RPE</div>
               <div class="metric-values">
                 <span class="metric-target">{compareTarget.rpe ?? '-'}</span>
-                <span class:up={Number(deltaRpe) > 0} class:down={Number(deltaRpe) < 0} class="metric-arrow">→</span>
+                <span class={['metric-arrow', { up: Number(deltaRpe) > 0, down: Number(deltaRpe) < 0 }]}>→</span>
                 <span class="metric-source">{compareSource.rpe ?? '-'}</span>
                 {#if deltaRpe}
-                  <span class:up={Number(deltaRpe) > 0} class:down={Number(deltaRpe) < 0} class="delta">
+                  <span class={['delta', { up: Number(deltaRpe) > 0, down: Number(deltaRpe) < 0 }]}>
                     {deltaRpe}
                   </span>
                 {/if}
@@ -3799,10 +2592,10 @@
                 <div class="metric-label">Avg HR</div>
                 <div class="metric-values">
                   <span class="metric-target">{tgtHr?.avgHr ?? '-'}</span>
-                  <span class:up={Number(deltaAvgHr) > 0} class:down={Number(deltaAvgHr) < 0} class="metric-arrow">→</span>
+                  <span class={['metric-arrow', { up: Number(deltaAvgHr) > 0, down: Number(deltaAvgHr) < 0 }]}>→</span>
                   <span class="metric-source">{srcHr?.avgHr ?? '-'}</span>
                   {#if deltaAvgHr}
-                    <span class:up={Number(deltaAvgHr) > 0} class:down={Number(deltaAvgHr) < 0} class="delta">
+                    <span class={['delta', { up: Number(deltaAvgHr) > 0, down: Number(deltaAvgHr) < 0 }]}>
                       {deltaAvgHr}
                     </span>
                   {/if}
@@ -3812,10 +2605,10 @@
                 <div class="metric-label">Max HR</div>
                 <div class="metric-values">
                   <span class="metric-target">{tgtHr?.maxHr ?? '-'}</span>
-                  <span class:up={Number(deltaMaxHr) > 0} class:down={Number(deltaMaxHr) < 0} class="metric-arrow">→</span>
+                  <span class={['metric-arrow', { up: Number(deltaMaxHr) > 0, down: Number(deltaMaxHr) < 0 }]}>→</span>
                   <span class="metric-source">{srcHr?.maxHr ?? '-'}</span>
                   {#if deltaMaxHr}
-                    <span class:up={Number(deltaMaxHr) > 0} class:down={Number(deltaMaxHr) < 0} class="delta">
+                    <span class={['delta', { up: Number(deltaMaxHr) > 0, down: Number(deltaMaxHr) < 0 }]}>
                       {deltaMaxHr}
                     </span>
                   {/if}
@@ -3838,7 +2631,7 @@
                     <div class="diff-label">{diff.label}</div>
                     <div class="diff-deltas">
                       {#if exerciseDeltaParts(diff).length}
-                        <span class:up={diff.deltaReps > 0 || diff.deltaWorkSeconds > 0 || diff.deltaTonnage > 0} class:down={diff.deltaReps < 0 || diff.deltaWorkSeconds < 0 || diff.deltaTonnage < 0} class="delta pill">
+                        <span class={['delta pill', { up: diff.deltaReps > 0 || diff.deltaWorkSeconds > 0 || diff.deltaTonnage > 0, down: diff.deltaReps < 0 || diff.deltaWorkSeconds < 0 || diff.deltaTonnage < 0 }]}>
                           {exerciseDeltaParts(diff).join(' · ')}
                         </span>
                       {/if}
@@ -3889,15 +2682,15 @@
             </div>
             <div class="compare-hr">
               {#if hrDetails[compareSource.id]?.samples?.length}
-                {@const s = hrDetails[compareSource.id]?.samples ?? []}
-                {@const maxT = Math.max(...s.map((p) => p.t), 1)}
-                {@const minHrRaw = Math.min(...s.map((p) => p.hr))}
-                {@const maxHrRaw = Math.max(...s.map((p) => p.hr))}
-                {@const padding = Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15))}
-                {@const minHr = sharedHrRange ? sharedHrRange.min : minHrRaw - padding}
-                {@const maxHr = sharedHrRange ? sharedHrRange.max : maxHrRaw + padding}
-                {@const avgLine = hrDetails[compareSource.id]?.avgHr ?? null}
-                {@const maxPoint = s.reduce((acc, p) => (p.hr > acc.hr ? p : acc), s[0] ?? { t: 0, hr: 0 })}
+                {const s = $derived(hrDetails[compareSource.id]?.samples ?? [])}
+                {const maxT = $derived(Math.max(...s.map((p) => p.t), 1))}
+                {const minHrRaw = $derived(Math.min(...s.map((p) => p.hr)))}
+                {const maxHrRaw = $derived(Math.max(...s.map((p) => p.hr)))}
+                {const padding = $derived(Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15)))}
+                {const minHr = $derived(sharedHrRange ? sharedHrRange.min : minHrRaw - padding)}
+                {const maxHr = $derived(sharedHrRange ? sharedHrRange.max : maxHrRaw + padding)}
+                {const avgLine = $derived(hrDetails[compareSource.id]?.avgHr ?? null)}
+                {const maxPoint = $derived(s.reduce((acc, p) => (p.hr > acc.hr ? p : acc), s[0] ?? { t: 0, hr: 0 }))}
                 <div class="hr-compare-card">
                   <p class="eyebrow">Source HR</p>
                   <svg
@@ -3945,15 +2738,15 @@
                 </div>
               {/if}
               {#if hrDetails[compareTarget.id]?.samples?.length}
-                {@const s = hrDetails[compareTarget.id]?.samples ?? []}
-                {@const maxT = Math.max(...s.map((p) => p.t), 1)}
-                {@const minHrRaw = Math.min(...s.map((p) => p.hr))}
-                {@const maxHrRaw = Math.max(...s.map((p) => p.hr))}
-                {@const padding = Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15))}
-                {@const minHr = sharedHrRange ? sharedHrRange.min : minHrRaw - padding}
-                {@const maxHr = sharedHrRange ? sharedHrRange.max : maxHrRaw + padding}
-                {@const avgLine = hrDetails[compareTarget.id]?.avgHr ?? null}
-                {@const maxPoint = s.reduce((acc, p) => (p.hr > acc.hr ? p : acc), s[0] ?? { t: 0, hr: 0 })}
+                {const s = $derived(hrDetails[compareTarget.id]?.samples ?? [])}
+                {const maxT = $derived(Math.max(...s.map((p) => p.t), 1))}
+                {const minHrRaw = $derived(Math.min(...s.map((p) => p.hr)))}
+                {const maxHrRaw = $derived(Math.max(...s.map((p) => p.hr)))}
+                {const padding = $derived(Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15)))}
+                {const minHr = $derived(sharedHrRange ? sharedHrRange.min : minHrRaw - padding)}
+                {const maxHr = $derived(sharedHrRange ? sharedHrRange.max : maxHrRaw + padding)}
+                {const avgLine = $derived(hrDetails[compareTarget.id]?.avgHr ?? null)}
+                {const maxPoint = $derived(s.reduce((acc, p) => (p.hr > acc.hr ? p : acc), s[0] ?? { t: 0, hr: 0 }))}
                 <div class="hr-compare-card">
                   <p class="eyebrow">Target HR</p>
                   <svg
@@ -4009,45 +2802,7 @@
                 <strong>{compareSource.title || 'Workout'}</strong>
               </header>
               {#if srcSummary.blocks.length}
-                <div class="compact-summary rich">
-                  {#each srcSummary.blocks as block}
-                    <div class="summary-block">
-                      <div class="summary-title">{block.title}</div>
-                      {#if block.items?.length}
-                        <div class="summary-items">
-                          {#each block.items as it}
-                            <span class="summary-chip fancy">
-                              {#if it.label}<span class="chip-label">{it.label}</span>{/if}
-                              {#if it.work}
-                                <span class="chip-pill">
-                                  {#if it.count && it.count > 1}<span class="count">{it.count} ×</span>{/if}
-                                  <span>{it.work}</span>
-                                </span>
-                              {:else if it.count && it.count > 1}
-                                <span class="chip-pill">
-                                  <span class="count">{it.count} ×</span>
-                                </span>
-                              {/if}
-                              {#if it.on || it.off}
-                                <span class="chip-pill pill-rest">
-                                  {#if it.on}<span class="on">{it.on}</span>{/if}
-                                  {#if it.off}
-                                    <span class="divider">/</span>
-                                    <span class="off">{it.off}</span>
-                                  {/if}
-                                </span>
-                              {/if}
-                              {#if !it.label && !it.work && !it.on && !it.off}
-                                {#if it.count && it.count > 1}<span class="chip-pill"><span class="count">{it.count} ×</span></span>{/if}
-                                <span>{it.baseRaw}</span>
-                              {/if}
-                            </span>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  {/each}
-                </div>
+                <SessionBlocks blocks={srcSummary.blocks} />
               {/if}
             </div>
             <div class="summary-col">
@@ -4056,45 +2811,7 @@
                 <strong>{compareTarget.title || 'Workout'}</strong>
               </header>
               {#if tgtSummary.blocks.length}
-                <div class="compact-summary rich">
-                  {#each tgtSummary.blocks as block}
-                    <div class="summary-block">
-                      <div class="summary-title">{block.title}</div>
-                      {#if block.items?.length}
-                        <div class="summary-items">
-                          {#each block.items as it}
-                            <span class="summary-chip fancy">
-                              {#if it.label}<span class="chip-label">{it.label}</span>{/if}
-                              {#if it.work}
-                                <span class="chip-pill">
-                                  {#if it.count && it.count > 1}<span class="count">{it.count} ×</span>{/if}
-                                  <span>{it.work}</span>
-                                </span>
-                              {:else if it.count && it.count > 1}
-                                <span class="chip-pill">
-                                  <span class="count">{it.count} ×</span>
-                                </span>
-                              {/if}
-                              {#if it.on || it.off}
-                                <span class="chip-pill pill-rest">
-                                  {#if it.on}<span class="on">{it.on}</span>{/if}
-                                  {#if it.off}
-                                    <span class="divider">/</span>
-                                    <span class="off">{it.off}</span>
-                                  {/if}
-                                </span>
-                              {/if}
-                              {#if !it.label && !it.work && !it.on && !it.off}
-                                {#if it.count && it.count > 1}<span class="chip-pill"><span class="count">{it.count} ×</span></span>{/if}
-                                <span>{it.baseRaw}</span>
-                              {/if}
-                            </span>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  {/each}
-                </div>
+                <SessionBlocks blocks={tgtSummary.blocks} />
               {/if}
             </div>
           </div>
@@ -4109,10 +2826,10 @@
       role="button"
       tabindex="0"
       aria-label="Close modal"
-      on:click={closeHrRemoveConfirm}
-      on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeHrRemoveConfirm()}
+      onclick={closeHrRemoveConfirm}
+      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeHrRemoveConfirm()}
     ></div>
-    <div class="confirm-modal" use:modal={{ onClose: closeHrRemoveConfirm }}>
+    <div class="confirm-modal" role="dialog" aria-modal="true" aria-label="Remove heart rate file" {@attach modal(() => ({ onClose: closeHrRemoveConfirm }))}>
       <p>Remove HR file from this session?</p>
       {#if hrRemoveSession}
         <p class="muted small">
@@ -4121,13 +2838,13 @@
       {/if}
       {#if hrRemoveError}<p class="error small">{hrRemoveError}</p>{/if}
       <div class="actions">
-        <button class="ghost" on:click={closeHrRemoveConfirm}>
+        <button class="ghost" onclick={closeHrRemoveConfirm}>
           Cancel
         </button>
         <button
           class="danger"
           disabled={hrRemoveStatus === 'Removing…'}
-          on:click={() => hrRemoveTarget && removeHrFile(hrRemoveTarget)}
+          onclick={() => hrRemoveTarget && removeHrFile(hrRemoveTarget)}
         >
           {hrRemoveStatus || 'Remove'}
         </button>
@@ -4140,16 +2857,16 @@
       role="button"
       tabindex="0"
       aria-label="Close modal"
-      on:click={closeDeleteSetConfirm}
-      on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeDeleteSetConfirm()}
+      onclick={closeDeleteSetConfirm}
+      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeDeleteSetConfirm()}
     ></div>
-    <div class="confirm-modal" use:modal={{ onClose: closeDeleteSetConfirm }}>
+    <div class="confirm-modal" role="dialog" aria-modal="true" aria-label="Delete row" {@attach modal(() => ({ onClose: closeDeleteSetConfirm }))}>
       <p>Delete this row?</p>
       <div class="actions">
-        <button class="ghost" on:click={closeDeleteSetConfirm}>Cancel</button>
+        <button class="ghost" onclick={closeDeleteSetConfirm}>Cancel</button>
         <button
           class="danger"
-          on:click={() => {
+          onclick={() => {
             if (confirmDeleteSetIdx !== null) deleteSet(confirmDeleteSetIdx)
             confirmDeleteSetIdx = null
           }}
@@ -4165,10 +2882,10 @@
       role="button"
       tabindex="0"
       aria-label="Close modal"
-      on:click={closeDeleteSessionConfirm}
-      on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeDeleteSessionConfirm()}
+      onclick={closeDeleteSessionConfirm}
+      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeDeleteSessionConfirm()}
     ></div>
-    <div class="confirm-modal" use:modal={{ onClose: closeDeleteSessionConfirm }}>
+    <div class="confirm-modal" role="dialog" aria-modal="true" aria-label="Delete session" {@attach modal(() => ({ onClose: closeDeleteSessionConfirm }))}>
       <p>Delete this session?</p>
       {#if confirmDeleteSession}
         <p class="muted small">
@@ -4176,10 +2893,10 @@
         </p>
       {/if}
       <div class="actions">
-        <button class="ghost" on:click={closeDeleteSessionConfirm}>Cancel</button>
+        <button class="ghost" onclick={closeDeleteSessionConfirm}>Cancel</button>
         <button
           class="danger destructive"
-          on:click={() => {
+          onclick={() => {
             if (confirmDeleteId) deleteItem(confirmDeleteId)
             confirmDeleteId = null
           }}
@@ -4196,14 +2913,13 @@
       role="button"
       tabindex="0"
       aria-label="Close modal"
-      on:click={closeShareModal}
-      on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeShareModal()}
+      onclick={closeShareModal}
+      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeShareModal()}
     ></div>
-    <div class="share-modal two-col" use:modal={{ onClose: closeShareModal }}>
+    <div class="share-modal two-col" role="dialog" aria-modal="true" aria-label="Share card" {@attach modal(() => ({ onClose: closeShareModal }))}>
       <div class="share-config-panel">
         <header>
           <h3>Share card</h3>
-          <p class="muted small">Configure what to show.</p>
         </header>
         <div class="share-config">
           <label>
@@ -4226,31 +2942,31 @@
           </label>
         </div>
         <div class="share-config">
-          <label class:disabled={shareRenderMode === 'summary'}>
+          <label class={{ disabled: shareRenderMode === 'summary' }}>
             <input type="checkbox" bind:checked={shareShowReps} disabled={shareRenderMode === 'summary'} />
             Include total reps
           </label>
-          <label class:disabled={shareRenderMode === 'summary'}>
+          <label class={{ disabled: shareRenderMode === 'summary' }}>
             <input type="checkbox" bind:checked={shareShowWork} disabled={shareRenderMode === 'summary'} />
             Include total work time
           </label>
-          <label class:disabled={shareRenderMode === 'summary'}>
+          <label class={{ disabled: shareRenderMode === 'summary' }}>
             <input type="checkbox" bind:checked={shareShowSets} disabled={shareRenderMode === 'summary'} />
             Include total sets
           </label>
-          <label class:disabled={shareRenderMode === 'summary'}>
+          <label class={{ disabled: shareRenderMode === 'summary' }}>
             <input type="checkbox" bind:checked={shareShowDividers} disabled={shareRenderMode === 'summary'} />
             Show round dividers
           </label>
           <label><input type="checkbox" bind:checked={shareShowTagPills} /> Tag pills</label>
           <label><input type="checkbox" bind:checked={shareShowNoise} /> Noise texture</label>
-          <label class:disabled={shareRenderMode === 'summary'}>
+          <label class={{ disabled: shareRenderMode === 'summary' }}>
             <input type="checkbox" bind:checked={shareColorCodeRests} disabled={shareRenderMode === 'summary'} />
             Color-code rests
           </label>
           <label><input type="checkbox" bind:checked={shareShowBadge} /> Footer badge</label>
           <label><input type="checkbox" bind:checked={shareShowHrBlock} /> HR block</label>
-          <label class:disabled={shareRenderMode === 'summary'}>
+          <label class={{ disabled: shareRenderMode === 'summary' }}>
             <input type="checkbox" bind:checked={shareHighlightEnabled} disabled={shareRenderMode === 'summary'} />
             Highlight rows
           </label>
@@ -4259,17 +2975,16 @@
           <div class="share-config share-highlights">
             <p class="muted small">Select rows to highlight:</p>
             <div class="highlight-grid">
-              {#each shareSelectableRows as row}
+              {#each shareCard.selectable as row}
                 <label>
                   <input
                     type="checkbox"
                     checked={shareHighlights.has(row.index)}
-                    on:change={(e) => {
+                    onchange={(e) => {
                       const next = new Set(shareHighlights)
                       if (e.currentTarget.checked) next.add(row.index)
                       else next.delete(row.index)
                       shareHighlights = next
-                      refreshSharePreview()
                     }}
                   />
                   {row.label}
@@ -4279,37 +2994,15 @@
           </div>
         {/if}
         <div class="actions">
-          <button
-            class="primary"
-            on:click={() =>
-              shareItem &&
-              saveShareCard(shareItem, {
-                renderMode: shareRenderMode,
-                showReps: shareShowReps,
-                showWork: shareShowWork,
-                showSets: shareShowSets,
-                showDividers: shareShowDividers,
-                showTagPills: shareShowTagPills,
-                showNoise: shareShowNoise,
-                colorCodeRests: shareColorCodeRests,
-                showBadge: shareShowBadge,
-                showHrBlock: shareShowHrBlock,
-                hrData: hrDetails[shareItem.id] ?? hrSummary[shareItem.id],
-                highlights: shareHighlights
-              })
-            }
-          >
-            Save card (PNG)
+          <button class="primary" disabled={shareSaving || shareRendering || !!shareError} onclick={saveShareCard}>
+            {shareSaving ? 'Saving…' : 'Save card (PNG)'}
           </button>
-          <button class="ghost" on:click={closeShareModal}>Close</button>
+          <button class="ghost" onclick={closeShareModal}>Close</button>
         </div>
       </div>
       <div class="share-preview-panel">
-        {#if sharePreviewUrl}
-          <img src={sharePreviewUrl} alt="Share card preview" />
-        {:else}
-          <p class="muted small">Generating preview…</p>
-        {/if}
+        {#if shareError}<p class="error">{shareError}</p>{/if}
+        <canvas bind:this={shareCanvas} aria-label="Share card preview">{shareCard.title}</canvas>
       </div>
     </div>
   {/if}
@@ -4320,18 +3013,18 @@
       role="button"
       tabindex="0"
       aria-label="Close modal"
-      on:click={closeInsightsModal}
-      on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeInsightsModal()}
+      onclick={closeInsightsModal}
+      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeInsightsModal()}
     ></div>
-    <div class="insights-modal" use:modal={{ onClose: closeInsightsModal }}>
+    <div class="insights-modal" role="dialog" aria-modal="true" aria-label="AI insights" {@attach modal(() => ({ onClose: closeInsightsModal }))}>
       <header class="insights-head">
         <div>
           <p class="eyebrow">AI insights</p>
           <p class="muted tiny">Uses your OpenAI key. Sends up to 25 filtered sessions.</p>
         </div>
         <div class="insights-head__actions">
-          <button class="ghost small" type="button" on:click={openSettingsModal}>Settings</button>
-          <button class="ghost small" type="button" on:click={closeInsightsModal} aria-label="Close">✕</button>
+          <button class="ghost small" type="button" onclick={openSettingsModal}>Settings</button>
+          <button class="ghost small" type="button" onclick={closeInsightsModal} aria-label="Close">✕</button>
         </div>
       </header>
       <textarea
@@ -4348,11 +3041,11 @@
           class="primary"
           type="button"
           disabled={insightsLoading || !visibleItems.length || !openAiKey.trim()}
-          on:click={generateInsights}
+          onclick={generateInsights}
         >
           {#if insightsLoading}Generating…{:else}Generate insights{/if}
         </button>
-        <button class="ghost" type="button" on:click={closeInsightsModal}>Close</button>
+        <button class="ghost" type="button" onclick={closeInsightsModal}>Close</button>
         {#if insightsStatus}<span class="status small">{insightsStatus}</span>{/if}
         {#if insightsError}<span class="error small">{insightsError}</span>{/if}
       </div>
@@ -4365,16 +3058,16 @@
   {/if}
 
   {#if intervalsModalOpen && intervalsItem}
-    {@const hr = hrSummary[intervalsItem.id]}
+    {const hr = $derived(hrSummary[intervalsItem.id])}
     <div
       class="modal-backdrop"
       role="button"
       tabindex="0"
       aria-label="Close modal"
-      on:click={closeIntervalsModal}
-      on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeIntervalsModal()}
+      onclick={closeIntervalsModal}
+      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeIntervalsModal()}
     ></div>
-    <div class="intervals-modal" use:modal={{ onClose: closeIntervalsModal }}>
+    <div class="intervals-modal" role="dialog" aria-modal="true" aria-label="HR intervals" {@attach modal(() => ({ onClose: closeIntervalsModal }))}>
       <header class="intervals-head">
         <div>
           <p class="eyebrow">HR intervals (manual)</p>
@@ -4385,7 +3078,7 @@
           </p>
         </div>
         <div class="intervals-head__actions">
-          <button class="ghost small" type="button" on:click={closeIntervalsModal} aria-label="Close">✕</button>
+          <button class="ghost small" type="button" onclick={closeIntervalsModal} aria-label="Close">✕</button>
         </div>
       </header>
 
@@ -4398,8 +3091,8 @@
 
       {#if intervalsSamples.length}
         {#key intervalsItem.id}
-          {#await import('$lib/hr/ManualHrIntervals.svelte') then module}
-            <svelte:component this={module.default} samples={intervalsSamples} completedWorkoutId={intervalsItem.id} />
+          {#await import('$lib/hr/ManualHrIntervals.svelte') then { default: ManualHrIntervals }}
+            <ManualHrIntervals samples={intervalsSamples} completedWorkoutId={intervalsItem.id} />
           {:catch}
             <p class="error small">The interval editor could not be loaded. Close and try again.</p>
           {/await}
@@ -4414,13 +3107,13 @@
       role="button"
       tabindex="0"
       aria-label="Close modal"
-      on:click={closeTemplateModal}
-      on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeTemplateModal()}
+      onclick={closeTemplateModal}
+      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeTemplateModal()}
     ></div>
-    <div class="template-modal" use:modal={{ onClose: closeTemplateModal }}>
+    <div class="template-modal" role="dialog" aria-modal="true" aria-label="Select template" {@attach modal(() => ({ onClose: closeTemplateModal }))}>
       <header>
         <h3>Select template</h3>
-        <button class="ghost" on:click={closeTemplateModal} aria-label="Close">✕</button>
+        <button class="ghost" onclick={closeTemplateModal} aria-label="Close">✕</button>
       </header>
       <div class="template-list">
         {#if templates.length === 0}
@@ -4429,7 +3122,7 @@
           {#each templates as tmpl}
             <button
               class="template-item"
-              on:click={() => {
+              onclick={() => {
                 createLogFromTemplate(tmpl.id, tmpl.name)
                 templateModalOpen = false
               }}
@@ -4446,8 +3139,8 @@
 	  {/if}
 
 	  {#if notesModalOpen}
-	    {#await import('$lib/components/MarkdownNotesModal.svelte') then module}
-	      <svelte:component this={module.default}
+	    {#await import('$lib/components/MarkdownNotesModal.svelte') then { default: MarkdownNotesModal }}
+	      <MarkdownNotesModal
 	        open={notesModalOpen}
 	        title={notesModalTitle}
 	        subtitle={notesModalSubtitle}
@@ -4457,12 +3150,12 @@
 	        saveStatus={notesModalSaveStatus}
 	        saveError={notesModalSaveError}
 	        saveDisabled={!notesModalWorkoutId || notesModalValue === notesModalLastSavedValue}
-	        on:close={closeNotesModal}
-	        on:valueChange={(e) => handleNotesValueChange(e.detail)}
-	        on:save={(e) => saveNotes(e.detail)}
+	        onClose={closeNotesModal}
+	        onValueChange={handleNotesValueChange}
+	        onSave={saveNotes}
 	      />
 	    {:catch}
-	      <div class="confirm-modal" use:modal={{ onClose: closeNotesModal }}><p role="alert">The notes editor could not be loaded.</p><button on:click={closeNotesModal}>Close</button></div>
+	      <div class="confirm-modal" role="dialog" aria-modal="true" aria-label="Notes error" {@attach modal(() => ({ onClose: closeNotesModal }))}><p role="alert">The notes editor could not be loaded.</p><button onclick={closeNotesModal}>Close</button></div>
 	    {/await}
 	  {/if}
 	  <input
@@ -4470,7 +3163,7 @@
 	    accept=".fit,.tcx"
 	    class="sr-only"
     bind:this={fileInputEl}
-    on:change={(e) => {
+    onchange={(e) => {
       const file = e.currentTarget.files?.[0]
       if (!file || !uploadTargetId) {
         uploadTargetId = null
@@ -4542,8 +3235,8 @@
       {#if editSaveError}<p class="edit-save-error" role="alert">{editSaveError} Your changes are still here.</p>{/if}
       <div class="edit-save-actions">
         <span class="edit-save-label">Editing <strong>{editTitle || 'Workout'}</strong></span>
-        <button class="ghost" type="button" disabled={editSaving} on:click={cancelEdit}>Cancel</button>
-        <button class="primary" type="button" disabled={editSaving} on:click={() => editingId && saveEdit(editingId)}>
+        <button class="ghost" type="button" disabled={editSaving} onclick={cancelEdit}>Cancel</button>
+        <button class="primary" type="button" disabled={editSaving} onclick={() => editingId && saveEdit(editingId)}>
           {editSaving ? 'Saving…' : editSaveError ? 'Retry save' : 'Save changes'}
         </button>
       </div>
@@ -4553,37 +3246,44 @@
 </div>
 
 <style>
-  .history-filter-bar { display: grid; gap: 0.85rem; }
+  .history-filter-bar { display: grid; gap: .65rem; }
+  @media (min-width: 920px) {
+    .history-filter-bar { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+    .filter-search-row { grid-column: 1 / -1; }
+  }
   .filter-search-row { display: flex; align-items: center; gap: 0.65rem; }
-  .search-field { display: flex; align-items: center; flex: 1; gap: 0.65rem; border: 1px solid var(--color-border); background: var(--color-surface-1); border-radius: 12px; padding-left: 0.9rem; min-width: 0; }
-  .search-field input { border: 0; background: transparent; width: 100%; min-width: 0; min-height: 48px; }
+  .search-field { display: flex; align-items: center; flex: 1; gap: 0.65rem; border: 1px solid var(--color-border); background: var(--color-surface-1); border-radius: var(--radius-control); padding-left: 0.9rem; min-width: 0; }
+  .search-field input { border: 0; background: transparent; width: 100%; min-width: 0; min-height: var(--control-height); font-size: .95rem; }
   .search-field i { color: var(--color-text-muted); }
   .filter-options { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
   .filter-options > label:not(.inline-filter) { display: grid; gap: 0.3rem; font-size: 0.8rem; color: var(--color-text-muted); }
-  .filter-options select { min-height: 44px; width: 100%; }
-  .filter-options .inline-filter { min-height: 44px; }
+  .filter-options select { min-height: var(--control-height); width: 100%; }
+  .filter-options .inline-filter { min-height: var(--control-height); }
   .filter-result { display: flex; gap: 1rem; align-items: center; justify-content: space-between; font-size: 0.85rem; color: var(--color-text-muted); min-height: 36px; }
   .filter-toggle { display: none; min-height: 48px; white-space: nowrap; }
   .history-filter-bar .view-toggle button.active { color: var(--color-on-accent); background: var(--color-accent); }
   @media (max-width: 720px) {
-    .filter-search-row { flex-wrap: wrap; }
-    .filter-search-row .search-field { flex-basis: calc(100% - 120px); }
+    .history-filter-bar { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    .filter-search-row { display: contents; }
+    .filter-search-row .search-field { grid-column: 1; }
+    .filter-search-row .view-toggle { grid-column: 2; grid-row: 2; }
+    .filter-result { grid-column: 1; grid-row: 2; flex-wrap: wrap; gap: .25rem; }
     .filter-toggle { display: inline-flex; align-items: center; gap: 0.4rem; }
-    .filter-options { display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0.85rem; background: var(--color-surface-1); border-radius: 14px; border: 1px solid var(--color-border); }
-    .filter-options.open { display: grid; }
+    .filter-options { display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0.85rem; background: var(--color-surface-1); border-radius: var(--radius-card); border: 1px solid var(--color-border); }
+    .filter-options.open { display: grid; grid-column: 1 / -1; }
     .filter-options .tag-filter { grid-column: 1 / -1; }
     .filter-options > label { min-width: 0; }
-    .filter-search-row .view-toggle { margin-left: auto; }
+    .filter-toggle { justify-content: center; }
   }
 
   .history-page.editing { padding-bottom: 8rem; }
-  .edit-save-bar { position: fixed; z-index: 90; bottom: max(0.75rem, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(720px, calc(100% - 1.5rem)); padding: 0.75rem; background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: 14px; box-shadow: 0 4px 24px rgba(0,0,0,0.25); }
+  .edit-save-bar { position: fixed; z-index: 90; bottom: max(0.75rem, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(720px, calc(100% - 1.5rem)); padding: 0.75rem; background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: var(--radius-card); box-shadow: 0 4px 24px rgba(0,0,0,0.25); }
   .edit-save-actions { display: flex; gap: 0.5rem; align-items: center; }
   .edit-save-actions button { min-height: 48px; flex-shrink: 0; }
   .edit-save-label { flex: 1; min-width: 0; font-size: 0.85rem; color: var(--color-text-muted); }
   .edit-save-label strong { display: block; color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .edit-save-error { margin: 0 0 0.65rem; font-size: 0.9rem; color: var(--color-danger); }
-  .session-edit-details > summary { cursor: pointer; min-height: 44px; align-content: center; font-weight: 600; }
+  .session-edit-details > summary { cursor: pointer; min-height: var(--control-height); align-content: center; font-weight: 600; }
   .session-edit-details > summary span { display: block; font-weight: 400; }
   .session-edit-details .meta-edit { margin-top: 0.75rem; }
   @media (max-width: 720px) {
@@ -4595,15 +3295,15 @@
   .history-page {
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
-    font-size: 1.05rem;
+    gap: 1rem;
+    font-size: 1rem;
   }
   header h1 {
     margin: 0;
   }
   .ai-output {
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--color-surface-1) 75%, transparent);
     padding: 0.75rem;
     font-size: 0.95rem;
@@ -4621,7 +3321,7 @@
     max-height: 90vh;
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 1rem;
     z-index: 505;
     display: flex;
@@ -4642,7 +3342,7 @@
   }
   .insights-modal textarea {
     width: 100%;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -4666,7 +3366,7 @@
     overflow-y: auto;
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 1rem;
     z-index: 505;
     display: flex;
@@ -4695,7 +3395,7 @@
     overflow-y: auto;
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 1rem;
     z-index: 130;
     display: flex;
@@ -4725,7 +3425,7 @@
   .manual-compare,
   .compare-results {
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 0.75rem;
     background: color-mix(in srgb, var(--color-surface-1) 70%, transparent);
   }
@@ -4741,7 +3441,7 @@
   }
   .suggestion-card {
     border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.6rem 0.65rem;
     background: color-mix(in srgb, var(--color-surface-2) 60%, transparent);
     display: flex;
@@ -4774,7 +3474,7 @@
   }
   .manual-head input {
     flex: 1;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     padding: 0.45rem 0.6rem;
     background: var(--color-surface-1);
@@ -4788,7 +3488,7 @@
   .manual-row {
     width: 100%;
     border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.5rem 0.6rem;
     background: color-mix(in srgb, var(--color-surface-2) 50%, transparent);
     display: flex;
@@ -4819,7 +3519,7 @@
     align-items: center;
     border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
     padding: 0.35rem 0.4rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
   }
   .metric-label {
     color: var(--color-text-muted);
@@ -4880,7 +3580,7 @@
     gap: 0.4rem;
     border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
     padding: 0.6rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--color-surface-1) 60%, transparent);
   }
   .diff-head {
@@ -4901,7 +3601,7 @@
     align-items: center;
     padding: 0.45rem 0.5rem;
     border: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--color-surface-2) 55%, transparent);
   }
   .diff-label {
@@ -4979,18 +3679,18 @@
     width: 100%;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 1.25rem;
+    gap: .85rem;
     justify-items: stretch;
     align-items: start;
   }
   .card {
     border: 1px solid var(--color-border);
-    border-radius: 14px;
-    padding: 1.05rem;
-    background: color-mix(in srgb, var(--color-surface-2) 85%, transparent);
+    border-radius: var(--radius-card);
+    padding: 1rem 1.15rem;
+    background: var(--color-surface-1);
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: .65rem;
     width: 100%;
   }
 
@@ -5036,108 +3736,48 @@
     gap: 0.5rem;
   }
   .badge {
-    padding: 0.25rem 0.6rem;
-    border-radius: 10px;
-    border: 1px solid var(--color-border);
+    font-size: .85rem;
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
   }
-  .badge.subtle {
-    background: color-mix(in srgb, var(--color-surface-1) 50%, transparent);
+  .badge.subtle { font-weight: 550; }
+  .meta-row .tag-row.inline { margin-bottom: 0; }
+  .tag-row.inline .tag-chip.selected {
+    background: var(--color-surface-3);
+    color: var(--color-text-secondary);
+    border: 0;
+    border-radius: 4px;
+    font-size: .74rem;
+    padding: .13rem .38rem;
+    cursor: default;
   }
   .summary-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.35rem;
     justify-content: flex-end;
+    gap: .4rem 0;
   }
   .chip {
-    padding: 0.2rem 0.6rem;
-    border-radius: 999px;
-    border: 1px solid var(--color-border);
-    background: color-mix(in srgb, var(--color-surface-1) 70%, transparent);
-    font-size: 0.9rem;
+    padding-inline: .75rem;
+    font-variant-numeric: tabular-nums;
+    font-size: .9rem;
+    font-weight: 550;
     color: var(--color-text-primary);
   }
-  .chip.hr {
-    border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
-  }
+  .summary-chips .chip + .chip { border-left: 1px solid var(--color-border); }
+  .summary-chips .chip:first-child { padding-left: 0; }
+  .summary-chips .chip:last-child { padding-right: 0; }
   .compact-summary {
-    margin-top: 0.4rem;
-    padding: 0.6rem 0.75rem;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
-    border: 1px solid var(--color-border);
+    padding-top: .65rem;
+    border-top: 1px solid var(--color-border);
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
+    gap: .2rem;
     color: var(--color-text-primary);
-    font-size: 0.95rem;
+    font-size: .9rem;
   }
   .compact-summary .summary-line {
     line-height: 1.2;
-  }
-  .compact-summary.rich {
-    gap: 0.4rem;
-  }
-  .summary-block {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-  }
-  .summary-title {
-    font-weight: 700;
-  }
-  .summary-items {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-  .summary-chip {
-    padding: 0.25rem 0.5rem;
-    border-radius: 10px;
-    border: 1px solid var(--color-border);
-    background: color-mix(in srgb, var(--color-surface-1) 65%, transparent);
-    font-size: 0.9rem;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    flex-wrap: wrap;
-  }
-  .summary-chip.fancy .chip-label {
-    font-weight: 600;
-    color: var(--color-text-primary);
-  }
-  .summary-chip.fancy .chip-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.15rem 0.45rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--color-surface-2) 85%, transparent);
-    border: 1px solid color-mix(in srgb, var(--color-border) 80%, transparent);
-  }
-  .summary-chip.fancy .chip-pill.pill-rest {
-    background: color-mix(in srgb, var(--color-surface-2) 60%, transparent);
-  }
-  .summary-chip.fancy .chip-pill .on {
-    font-weight: 600;
-  }
-  .summary-chip.fancy .chip-pill .count {
-    font-weight: 700;
-  }
-  .summary-chip.fancy .chip-pill .off {
-    opacity: 0.7;
-  }
-  .summary-chip.fancy .chip-pill .divider {
-    opacity: 0.5;
-  }
-  @media (max-width: 520px) {
-    .summary-chip {
-      font-size: 0.84rem;
-      gap: 0.3rem;
-    }
-    .summary-chip.fancy .chip-pill {
-      padding: 0.12rem 0.4rem;
-    }
   }
   .hr-card {
     display: flex;
@@ -5147,6 +3787,7 @@
     min-width: 320px;
     justify-content: center;
   }
+  .hr-label { font-weight: 650; color: var(--accent-ink); font-size: .85rem; }
   .hr-card-top {
     display: flex;
     justify-content: space-between;
@@ -5166,7 +3807,7 @@
     height: 120px;
     background: var(--hr-spark-bg, color-mix(in srgb, var(--color-surface-1) 70%, transparent));
     border: 1px solid var(--hr-spark-border, color-mix(in srgb, var(--color-border) 60%, transparent));
-    border-radius: 10px;
+    border-radius: var(--radius-control);
   }
   .hr-spark .hr-line {
     stroke: var(--hr-spark-line, var(--color-text-primary));
@@ -5186,7 +3827,7 @@
   .meta-edit input {
     width: 100%;
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.45rem 0.6rem;
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -5200,7 +3841,7 @@
 	  .notes-field__preview {
 	    margin-top: 0.35rem;
 	    border: 1px solid var(--color-border);
-	    border-radius: 12px;
+	    border-radius: var(--radius-control);
 	    background: color-mix(in srgb, var(--color-surface-1) 75%, transparent);
 	    padding: 0.6rem 0.7rem;
 	    font-size: 0.95rem;
@@ -5208,7 +3849,7 @@
 	  }
 	  .notes-block {
 	    border: 1px solid var(--color-border);
-	    border-radius: 12px;
+	    border-radius: var(--radius-control);
 	    background: color-mix(in srgb, var(--color-surface-1) 72%, transparent);
 	    padding: 0.7rem 0.8rem;
 	    font-size: 0.95rem;
@@ -5242,7 +3883,8 @@
 	    left: 0;
 	    right: 0;
 	    bottom: 0;
-	    height: 38px;
+	    height: 15px;
+	    pointer-events: none;
 	    background: linear-gradient(
 	      to bottom,
 	      transparent,
@@ -5250,6 +3892,7 @@
 	    );
 	  }
 	  .markdown :global(p) {
+      color: var(--color-text-secondary);
 	    margin: 0.35rem 0;
 	  }
 	  .markdown :global(ul),
@@ -5271,7 +3914,7 @@
 	  .markdown :global(pre) {
 	    background: color-mix(in srgb, var(--color-surface-2) 85%, transparent);
 	    border: 1px solid var(--color-border);
-	    border-radius: 12px;
+	    border-radius: var(--radius-control);
 	    padding: 0.65rem 0.75rem;
 	    overflow: auto;
 	  }
@@ -5343,7 +3986,7 @@
   }
   .tag-input-wrap input {
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.4rem 0.55rem;
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -5355,7 +3998,7 @@
     transform: translate(-50%, -50%);
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 1rem;
     min-width: 320px;
     width: min(520px, 90vw);
@@ -5376,7 +4019,7 @@
     text-align: left;
     padding: 0.6rem 0.7rem;
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
     cursor: pointer;
@@ -5390,7 +4033,7 @@
   .set-row {
     width: 100%;
     border: 1px solid color-mix(in srgb, var(--color-border) 65%, transparent);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--color-surface-1) 60%, transparent);
     padding: 0.5rem 0.65rem;
   }
@@ -5417,11 +4060,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.35rem;
-    margin: 0.35rem 0 0.15rem;
+    margin: 0;
     position: relative;
   }
   .card-actions-row > button {
-    min-height: 44px;
+    min-height: var(--control-height);
     padding: 0.55rem 0.7rem;
   }
   .actions .destructive {
@@ -5479,7 +4122,7 @@
   display: inline-flex;
   gap: 0.25rem;
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   padding: 0.15rem;
 }
 .view-toggle button {
@@ -5514,7 +4157,7 @@
   gap: 0.45rem;
   background: color-mix(in srgb, var(--color-surface-1) 60%, transparent);
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   padding: 1rem;
   width: 100%;
 }
@@ -5532,7 +4175,7 @@
   width: 100%;
   max-width: 100%;
   border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   padding: 0.55rem 0.55rem 0.45rem;
   display: flex;
   flex-direction: column;
@@ -5567,7 +4210,7 @@
     overflow: auto;
     background: color-mix(in srgb, var(--color-surface-2) 90%, transparent);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 0.75rem;
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
     opacity: 0;
@@ -5597,9 +4240,6 @@
   }
   .hover-card .tag-row {
     margin-top: 0.25rem;
-  }
-  .hover-card .hover-summary {
-    margin-top: 0.35rem;
   }
   .hover-card .hover-hr {
     width: 100%;
@@ -5696,7 +4336,7 @@
 }
 .week-row {
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   padding: 0.65rem;
   background: color-mix(in srgb, var(--color-surface-1) 60%, transparent);
   display: flex;
@@ -5772,7 +4412,7 @@
 }
 .calendar-detail {
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   padding: 0.9rem;
   background: color-mix(in srgb, var(--color-surface-2) 70%, transparent);
   display: flex;
@@ -5822,7 +4462,7 @@
     transform: translate(-50%, -50%);
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 1rem;
     min-width: 260px;
     max-height: 80vh;
@@ -5839,7 +4479,7 @@
     transform: translate(-50%, -50%);
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 1.1rem;
     width: min(900px, 95vw);
     max-height: 90vh;
@@ -5851,7 +4491,7 @@
   }
   .share-modal.two-col {
     display: grid;
-    grid-template-columns: 320px 1fr;
+    grid-template-columns: 320px minmax(0, 1fr);
     gap: 1rem;
     align-items: stretch;
   }
@@ -5882,19 +4522,24 @@
     height: 16px;
   }
   .share-preview-panel {
+    min-width: 0;
+    max-height: 80dvh;
     background: color-mix(in srgb, var(--color-surface-1) 60%, transparent);
     border: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 0.5rem;
     display: flex;
-    align-items: center;
+    align-items: start;
     justify-content: center;
     overflow: auto;
   }
-  .share-preview-panel img {
+  .share-preview-panel canvas {
+    margin-block: auto;
+    width: 100%;
+    min-width: 0;
     max-width: 100%;
     height: auto;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
   }
   .add-row {
@@ -5922,13 +4567,13 @@
     .share-preview-panel {
       max-height: 50vh;
     }
-    .share-preview-panel img {
+    .share-preview-panel canvas {
       width: 100%;
     }
   }
   button {
     padding: 0.45rem 0.8rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -5975,7 +4620,7 @@
     width: 100%;
     max-width: 900px;
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.5rem 0.65rem;
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -5994,12 +4639,16 @@
   }
   .history-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; }
   .history-tools { display: flex; gap: 0.5rem; align-items: center; }
-  .history-tools > button, .view-toggle button { min-height: 44px; }
-  .inline-filter { min-height: 44px; }
+  .history-tools > button, .view-toggle button { min-height: var(--control-height); }
+  .inline-filter { min-height: var(--control-height); }
   .inline-filter input { min-height: 0; }
   .card h3 { margin: 0; }
   @media (max-width: 640px) {
     .history-heading { align-items: flex-start; }
+    .card { padding-inline: .8rem; }
+    .summary-chips .chip { font-size: .82rem; padding-inline: .4rem; }
+    .search-field input { font-size: 1rem; }
+    .card-actions-row button i { display: none; }
     .history-tools { width: 100%; }
     .history-tools > button { flex: 1; }
   }

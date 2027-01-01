@@ -22,11 +22,11 @@
         <span class="message">{toast.message}</span>
         <div class="actions">
           {#if toast.action}
-            <button class="ghost small action" type="button" on:click={() => runAction(toast)}>
+            <button class="ghost small action" type="button" onclick={() => runAction(toast)}>
               {toast.action.label}
             </button>
           {/if}
-          <button class="ghost icon-btn" aria-label="Dismiss" type="button" on:click={() => dismissToast(toast.id)}>
+          <button class="ghost icon-btn" aria-label="Dismiss" type="button" onclick={() => dismissToast(toast.id)}>
             ×
           </button>
         </div>
@@ -50,11 +50,11 @@
     overflow-y: auto;
   }
 
-  @media (max-width: 600px) {
+  @media (max-width: 900px), (max-height: 600px) {
     .toast-stack {
-      top: calc(env(safe-area-inset-top, 0px) + 4.5rem);
+      top: auto;
       right: 50%;
-      bottom: auto;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 5rem);
       transform: translateX(50%);
       width: min(520px, calc(100vw - 2rem));
     }
@@ -62,7 +62,7 @@
 
   .toast {
     padding: 0.7rem 0.85rem;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -111,9 +111,9 @@
     border: 1px solid color-mix(in srgb, var(--color-text-inverse) 30%, transparent);
     background: transparent;
     color: var(--color-text-primary);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.45rem 0.7rem;
-    min-height: 44px;
+    min-height: var(--control-height);
     cursor: pointer;
     line-height: 1;
     font-weight: 700;

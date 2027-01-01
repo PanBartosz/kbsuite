@@ -41,7 +41,7 @@ export const GET = async ({ cookies }) => {
       `SELECT * FROM workouts WHERE owner_id = ? OR is_template = 1 ORDER BY is_template DESC, updated_at DESC`
     )
     .all(session.userId)
-  return json({ workouts: rows.map(serializeWorkout) })
+  return json({ userId: session.userId, workouts: rows.map(serializeWorkout) }, { headers: { 'cache-control': 'private, no-store' } })
 }
 
 export const POST = async ({ request, cookies }) => {
@@ -54,6 +54,9 @@ export const POST = async ({ request, cookies }) => {
     maxAge: 60 * 60 * 24 * 365
   })
   const body = await request.json().catch(() => ({}))
+  if (body?.expectedUserId && session.userId !== body.expectedUserId) {
+    return json({ error: 'Account changed. Reload the page.' }, { status: 409 })
+  }
   const { id, name, description, yaml_source } = body ?? {}
   const workoutName = typeof name === 'string' ? name.trim() : ''
   const yamlSource = typeof yaml_source === 'string' ? yaml_source : ''

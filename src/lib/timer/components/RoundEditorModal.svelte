@@ -1,37 +1,47 @@
 <script>
-  import { createEventDispatcher } from 'svelte'
   import { modal } from '$lib/actions/modal'
 
-  export let open = false
-  export let round = null
-  export let roundIndex = 0
+  /**
+   * @typedef {Object} Props
+   * @property {() => void} [onClose]
+   * @property {(value: import("../lib/editorTypes").RoundEdit) => void} [onSave]
+   * @property {boolean} [open]
+   * @property {any} [round]
+   * @property {number} [roundIndex]
+   */
 
-  const dispatch = createEventDispatcher()
+  /** @type {Props} */
+  let {
+    onClose, onSave,
+    open = false, round = null, roundIndex = 0
+  } = $props();
 
-  let labelInput = ''
-  let repetitionsInput = 1
-  let restAfterInput = 0
-  let transitionAfterInput = ''
-  let lastRoundKey = null
+  let labelInput = $state('')
+  let repetitionsInput = $state(1)
+  let restAfterInput = $state(0)
+  let transitionAfterInput = $state('')
+  let lastRoundKey = $state(null)
 
-  $: if (open) {
-    const key = `${roundIndex}-${round?.id ?? roundIndex}`
-    if (key !== lastRoundKey) {
-      labelInput = round?.label ?? `Round ${roundIndex + 1}`
-      repetitionsInput = round?.repetitions ?? 1
-      restAfterInput = round?.restAfterSeconds ?? 0
-      transitionAfterInput =
-        round?.transitionAfterSeconds === undefined || round?.transitionAfterSeconds === null
-          ? ''
-          : round.transitionAfterSeconds
-      lastRoundKey = key
+  $effect(() => {
+    if (open) {
+      const key = `${roundIndex}-${round?.id ?? roundIndex}`
+      if (key !== lastRoundKey) {
+        labelInput = round?.label ?? `Round ${roundIndex + 1}`
+        repetitionsInput = round?.repetitions ?? 1
+        restAfterInput = round?.restAfterSeconds ?? 0
+        transitionAfterInput =
+          round?.transitionAfterSeconds === undefined || round?.transitionAfterSeconds === null
+            ? ''
+            : round.transitionAfterSeconds
+        lastRoundKey = key
+      }
+    } else if (lastRoundKey !== null) {
+      lastRoundKey = null
     }
-  } else if (lastRoundKey !== null) {
-    lastRoundKey = null
-  }
+  })
 
   const close = () => {
-    dispatch('close')
+    onClose?.()
   }
 
   const toSeconds = (value) => {
@@ -47,7 +57,7 @@
 
   const handleSubmit = (event) => {
     event?.preventDefault()
-    dispatch('save', {
+    onSave?.({
       roundIndex,
       values: {
         label: labelInput?.trim() || `Round ${roundIndex + 1}`,
@@ -71,15 +81,16 @@
     class="modal-backdrop"
     role="dialog"
     aria-modal="true"
+    aria-label="Edit round"
     tabindex="-1"
-    on:click={handleBackdropClick}
-    on:keydown={(event) => {
+    onclick={handleBackdropClick}
+    onkeydown={(event) => {
       if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault()
         close()
       }
     }}
-    use:modal={{ onClose: close }}
+    {@attach modal(() => ({ onClose: close }))}
   >
     <section class="modal" role="document">
       <header class="modal__header">
@@ -87,10 +98,10 @@
           <p class="modal__eyebrow">Round {roundIndex + 1}</p>
           <h2>Edit round</h2>
         </div>
-        <button type="button" class="modal__close" on:click={close} aria-label="Close">×</button>
+        <button type="button" class="modal__close" onclick={close} aria-label="Close">×</button>
       </header>
       <div class="modal__content">
-        <form class="form" on:submit|preventDefault={handleSubmit}>
+        <form class="form" onsubmit={(event) => { event.preventDefault(); handleSubmit() }}>
           <label>
             <span>Round name</span>
             <input
@@ -133,7 +144,7 @@
             </label>
           </div>
           <div class="modal__actions">
-            <button class="secondary" type="button" on:click={close}>Cancel</button>
+            <button class="secondary" type="button" onclick={close}>Cancel</button>
             <button class="primary" type="submit">Save round</button>
           </div>
         </form>
@@ -157,7 +168,7 @@
   .modal {
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     max-width: min(600px, 100%);
     width: 100%;
     display: flex;
@@ -223,7 +234,7 @@
   }
 
   input {
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -252,7 +263,7 @@
   .modal button.primary {
     background: var(--color-accent);
     border: 1px solid var(--color-accent);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     color: var(--color-surface-deeper);
     font-weight: 600;
     padding: 0.7rem 1.4rem;
@@ -274,7 +285,7 @@
     background: var(--color-surface-1);
     color: var(--color-text-primary);
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     font-weight: 600;
     padding: 0.7rem 1.5rem;
     cursor: pointer;

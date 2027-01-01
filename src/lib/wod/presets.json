@@ -1,0 +1,544 @@
+{
+  "goals": [
+    {
+      "id": "mixed",
+      "name": "GS & strength",
+      "intent": "Find a repeatable sport pace, then practise a crisp press with reps to spare.",
+      "slots": [
+        {
+          "role": "prep",
+          "share": 0.15,
+          "transition": 60
+        },
+        {
+          "role": "sport",
+          "share": 0.32,
+          "transition": 120
+        },
+        {
+          "role": "strength",
+          "share": 0.25,
+          "transition": 90,
+          "demand": 2
+        },
+        {
+          "role": "support",
+          "share": 0.16,
+          "transition": 45,
+          "optional": true
+        },
+        {
+          "role": "mobility",
+          "share": 0.12,
+          "transition": 0,
+          "optional": true
+        }
+      ],
+      "priority": 2.6
+    },
+    {
+      "id": "press",
+      "name": "Press priority",
+      "intent": "Prioritise a clean, strong press. Keep the second lift technical and submaximal.",
+      "slots": [
+        {
+          "role": "prep",
+          "share": 0.15,
+          "transition": 60
+        },
+        {
+          "role": "strength",
+          "share": 0.38,
+          "transition": 120
+        },
+        {
+          "role": "sport",
+          "share": 0.22,
+          "transition": 90,
+          "optional": true,
+          "demand": 2
+        },
+        {
+          "role": "support",
+          "share": 0.15,
+          "transition": 45,
+          "optional": true
+        },
+        {
+          "role": "mobility",
+          "share": 0.1,
+          "transition": 0,
+          "optional": true
+        }
+      ],
+      "priority": 2.1
+    },
+    {
+      "id": "pace",
+      "name": "Sport pace",
+      "intent": "Keep a stable cadence and a quiet fixation. Finish with complementary work.",
+      "slots": [
+        {
+          "role": "prep",
+          "share": 0.16,
+          "transition": 60
+        },
+        {
+          "role": "sport",
+          "share": 0.49,
+          "transition": 120
+        },
+        {
+          "role": "support",
+          "share": 0.23,
+          "transition": 45,
+          "optional": true
+        },
+        {
+          "role": "mobility",
+          "share": 0.12,
+          "transition": 0,
+          "optional": true
+        }
+      ],
+      "priority": 2.1
+    },
+    {
+      "id": "biathlon",
+      "name": "Two sport lifts",
+      "intent": "Practise two distinct sport movements. Reset between disciplines and keep the second controlled.",
+      "slots": [
+        {
+          "role": "prep",
+          "share": 0.16,
+          "transition": 60
+        },
+        {
+          "role": "sport",
+          "share": 0.33,
+          "transition": 180
+        },
+        {
+          "role": "sport",
+          "share": 0.28,
+          "transition": 90,
+          "demand": 2
+        },
+        {
+          "role": "support",
+          "share": 0.13,
+          "transition": 45,
+          "optional": true
+        },
+        {
+          "role": "mobility",
+          "share": 0.1,
+          "transition": 0,
+          "optional": true
+        }
+      ],
+      "priority": 1.3
+    },
+    {
+      "id": "density",
+      "name": "GS & conditioning",
+      "intent": "Rehearse the technical lift first. Save the faster work for simpler movements.",
+      "slots": [
+        {
+          "role": "prep",
+          "share": 0.16,
+          "transition": 60
+        },
+        {
+          "role": "sport",
+          "share": 0.32,
+          "transition": 120
+        },
+        {
+          "role": "conditioning",
+          "share": 0.29,
+          "transition": 90
+        },
+        {
+          "role": "support",
+          "share": 0.13,
+          "transition": 45,
+          "optional": true
+        },
+        {
+          "role": "mobility",
+          "share": 0.1,
+          "transition": 0,
+          "optional": true
+        }
+      ],
+      "priority": 1.8
+    },
+    {
+      "id": "strength-endurance",
+      "name": "Press & conditioning",
+      "intent": "Move the press well while fresh. Follow it with sustainable stations.",
+      "slots": [
+        {
+          "role": "prep",
+          "share": 0.16,
+          "transition": 60
+        },
+        {
+          "role": "strength",
+          "share": 0.32,
+          "transition": 120
+        },
+        {
+          "role": "conditioning",
+          "share": 0.32,
+          "transition": 90
+        },
+        {
+          "role": "support",
+          "share": 0.1,
+          "transition": 45,
+          "optional": true
+        },
+        {
+          "role": "mobility",
+          "share": 0.1,
+          "transition": 0,
+          "optional": true
+        }
+      ],
+      "priority": 1.6
+    },
+    {
+      "id": "engine",
+      "name": "Conditioning",
+      "intent": "Choose repeatable stations and preserve the clock across rounds.",
+      "slots": [
+        {
+          "role": "prep",
+          "share": 0.17,
+          "transition": 60
+        },
+        {
+          "role": "conditioning",
+          "share": 0.47,
+          "transition": 90
+        },
+        {
+          "role": "support",
+          "share": 0.22,
+          "transition": 45,
+          "optional": true
+        },
+        {
+          "role": "mobility",
+          "share": 0.14,
+          "transition": 0,
+          "optional": true
+        }
+      ],
+      "priority": 1.3
+    },
+    {
+      "id": "restore",
+      "name": "Mobility & control",
+      "intent": "Work through comfortable ranges and low-demand assistance. Leave capacity for the next sport session.",
+      "slots": [
+        {
+          "role": "prep",
+          "share": 0.23,
+          "transition": 30
+        },
+        {
+          "role": "support",
+          "share": 0.3,
+          "transition": 60,
+          "optional": true,
+          "demand": 1,
+          "patterns": [
+            "trunk",
+            "hip",
+            "shoulder"
+          ]
+        },
+        {
+          "role": "mobility",
+          "share": 0.47,
+          "transition": 0
+        }
+      ],
+      "priority": 0.65
+    },
+    {
+      "id": "mobility",
+      "name": "Mobility only",
+      "intent": "Explore comfortable ranges without a strength or conditioning target.",
+      "slots": [
+        {
+          "role": "prep",
+          "share": 0.38,
+          "transition": 15
+        },
+        {
+          "role": "mobility",
+          "share": 0.62,
+          "transition": 0
+        }
+      ],
+      "priority": 0
+    }
+  ],
+  "progressions": [
+    {
+      "id": "return",
+      "name": "Return after a break",
+      "stages": [
+        {
+          "name": "Re-entry",
+          "after": 0,
+          "load": 0.6,
+          "pace": 0.7,
+          "volume": 0.68,
+          "rest": 1.35,
+          "maxDemand": 2,
+          "effort": 5,
+          "sportSeconds": 300,
+          "setSeconds": 60,
+          "pressSets": 3,
+          "conditioningSeconds": 420
+        },
+        {
+          "name": "Repeat",
+          "after": 3,
+          "load": 0.6,
+          "pace": 0.7,
+          "volume": 0.8,
+          "rest": 1.35,
+          "maxDemand": 2,
+          "effort": 5,
+          "sportSeconds": 420,
+          "setSeconds": 90,
+          "pressSets": 4,
+          "conditioningSeconds": 540
+        },
+        {
+          "name": "Consolidate",
+          "after": 6,
+          "load": 0.6,
+          "pace": 0.85,
+          "volume": 0.8,
+          "rest": 1.35,
+          "maxDemand": 2,
+          "effort": 6,
+          "sportSeconds": 420,
+          "setSeconds": 90,
+          "pressSets": 4,
+          "conditioningSeconds": 540
+        },
+        {
+          "name": "Rebuild",
+          "after": 9,
+          "load": 0.7,
+          "pace": 0.85,
+          "volume": 0.8,
+          "rest": 1.35,
+          "maxDemand": 2,
+          "effort": 6,
+          "sportSeconds": 420,
+          "setSeconds": 90,
+          "pressSets": 4,
+          "conditioningSeconds": 540
+        },
+        {
+          "name": "Accumulate",
+          "after": 12,
+          "load": 0.7,
+          "pace": 0.85,
+          "volume": 0.92,
+          "rest": 1.35,
+          "maxDemand": 2,
+          "effort": 6,
+          "sportSeconds": 540,
+          "setSeconds": 120,
+          "pressSets": 5,
+          "conditioningSeconds": 720
+        },
+        {
+          "name": "Steady",
+          "after": 15,
+          "load": 0.7,
+          "pace": 0.85,
+          "volume": 0.92,
+          "rest": 1.1,
+          "maxDemand": 2,
+          "effort": 6,
+          "sportSeconds": 540,
+          "setSeconds": 120,
+          "pressSets": 5,
+          "conditioningSeconds": 720
+        }
+      ]
+    },
+    {
+      "id": "practice",
+      "name": "Complement an existing plan",
+      "stages": [
+        {
+          "name": "Support",
+          "after": 0,
+          "load": 0.8,
+          "pace": 0.85,
+          "volume": 0.85,
+          "rest": 1.2,
+          "maxDemand": 2,
+          "effort": 6
+        }
+      ]
+    },
+    {
+      "id": "regular",
+      "name": "Regular training",
+      "stages": [
+        {
+          "name": "Build",
+          "after": 0,
+          "load": 1,
+          "pace": 1,
+          "volume": 1,
+          "rest": 1,
+          "maxDemand": 3,
+          "effort": 7
+        }
+      ]
+    }
+  ],
+  "scales": [
+    {
+      "id": "light",
+      "name": "Lighter",
+      "load": 0.85,
+      "pace": 0.85,
+      "volume": 0.9,
+      "rest": 1.15,
+      "maxDemand": 3,
+      "effortOffset": -1
+    },
+    {
+      "id": "base",
+      "name": "Standard",
+      "load": 1,
+      "pace": 1,
+      "volume": 1,
+      "rest": 1,
+      "maxDemand": 3,
+      "effortOffset": 0
+    },
+    {
+      "id": "volume",
+      "name": "More volume",
+      "load": 1,
+      "pace": 1,
+      "volume": 1.15,
+      "rest": 1,
+      "maxDemand": 3,
+      "effortOffset": 0
+    }
+  ],
+  "readiness": [
+    {
+      "id": "steady",
+      "name": "Normal",
+      "load": 1,
+      "pace": 1,
+      "volume": 1,
+      "rest": 1,
+      "maxDemand": 3,
+      "effortOffset": 0
+    },
+    {
+      "id": "low",
+      "name": "Low",
+      "load": 0.8,
+      "pace": 0.8,
+      "volume": 0.8,
+      "rest": 1.25,
+      "maxDemand": 1,
+      "effortOffset": -1
+    },
+    {
+      "id": "fresh",
+      "name": "Fresh",
+      "load": 1,
+      "pace": 1,
+      "volume": 1.08,
+      "rest": 1,
+      "maxDemand": 3,
+      "effortOffset": 0
+    }
+  ],
+  "policy": {
+    "historyDays": 730,
+    "recentDays": 7,
+    "halfLifeDays": 2,
+    "scheduledDays": 2,
+    "referenceDays": 42,
+    "repConfidence": 0.6,
+    "hardRpe": 8,
+    "minimumCompletion": 0.85,
+    "targetDays": 14,
+    "targetSets": 2,
+    "autoWeight": 0.55,
+    "minLoadSessions": 2,
+    "referenceFilters": [
+      {
+        "name": "Warm-up and ramp sets",
+        "preparation": true,
+        "phrases": ["warmup", "warm up", "ramp up", "rampup", "prep sets", "rozgrzewka", "serie wstępne", "serie rozgrzewkowe"]
+      },
+      {
+        "name": "Tests and max attempts",
+        "phrases": ["test", "1rm", "1 rm", "1 rep max", "one rep max", "max attempt", "próba maksymalna"]
+      },
+      {
+        "name": "Modified grip",
+        "phrases": ["gloves", "gloved", "with straps", "fat grips", "w rękawiczkach", "z paskami"]
+      }
+    ],
+    "repeatLoadDays": 2,
+    "maxIncreasePercent": 10,
+    "unfamiliar": 0.8,
+    "highEffort": 0.85,
+    "transitionStep": 15,
+    "countdown": 10,
+    "maxMinutes": 120,
+    "minMinutes": 10,
+    "preference": 1.25,
+    "familiarity": 0.9,
+    "exploration": 0.55,
+    "novelty": 2.2,
+    "recurrence": 2.5,
+    "overlap": 1.3,
+    "specificity": 1.5,
+    "planning": 1.35,
+    "accessoryOverlap": 2.4,
+    "timeFit": 3,
+    "repeatFormat": 1.3,
+    "rackGapPenalty": 2.4,
+    "coverage": 1.6,
+    "defaultMinutes": 40,
+    "defaultGoal": "auto",
+    "defaultScale": "base",
+    "feedbackDays": 2,
+    "effortTolerance": 1,
+    "mix": {
+      "sport": 0.65,
+      "strength": 0.5,
+      "conditioning": 0.4
+    },
+    "balance": 1.4,
+    "balanceWindow": 6,
+    "balanceDays": 28,
+    "patternSets": 4,
+    "sportSpecificity": 0.95
+  }
+}

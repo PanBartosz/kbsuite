@@ -53,6 +53,8 @@ for (const viewport of [{ width: 360, height: 640 }, { width: 768, height: 1024 
 test('Home puts today’s start above the fold and retains expandable session details', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await fixtures(page)
+  const errors: string[] = []
+  page.on('pageerror', e => errors.push(e.message))
   await page.goto('/')
   const today = page.locator('.today-card')
   await expect(today.getByRole('link', { name: 'Start workout', exact: true })).toBeInViewport()
@@ -62,6 +64,10 @@ test('Home puts today’s start above the fold and retains expandable session de
   await expect(today.getByText('Keep a steady pace.')).toBeVisible()
   await page.locator('.balance > summary').click()
   await expect(page.locator('.movement-chart canvas')).toBeVisible()
+  await expect.poll(() => page.locator('.chart-shell canvas').evaluate((el: HTMLCanvasElement) =>
+    el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data.some(value => value !== 0)
+  )).toBe(true)
+  expect(errors).toEqual([])
   await expect.poll(async () => (await page.locator('.movement-chart canvas').boundingBox())?.width ?? 0).toBeGreaterThan(100)
 })
 
@@ -223,6 +229,7 @@ test('primary action text has readable contrast in every theme', async ({ page }
 
 test('planner starts with a library choice and keeps the advanced editor optional', async ({ page }) => {
   const scripts: string[] = []
+  await page.addInitScript(() => localStorage.setItem('gs_ai_timer_theme', 'light'))
   page.on('request', request => { if (request.resourceType() === 'script') scripts.push(request.url()) })
   await page.setViewportSize({ width: 390, height: 844 })
   await fixtures(page)
@@ -245,6 +252,9 @@ test('planner starts with a library choice and keeps the advanced editor optiona
   await expect(editor.locator('.advanced-editor')).not.toHaveAttribute('open', '')
   await expect(editor.locator('.config-editor')).toHaveCount(0)
   expect(scripts.filter(url => /YamlConfigEditor|editor\.api|monaco/i.test(url))).toEqual([])
+  await editor.locator('.advanced-editor summary').first().click()
+  await expect(editor.locator('.config-editor .monaco-editor').first()).toBeVisible()
+  await editor.locator('.advanced-editor summary').first().click()
   await editor.getByRole('textbox', { name: 'Notes', exact: true }).fill('Bring the 24 kg bell')
   let saved: any
   let attempts = 0

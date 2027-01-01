@@ -1,3 +1,7 @@
 import './counter.test'
 import './detail-cache.test'
 import './hr-metadata.test'
+import './workout-clock.test'
+import './summaries.test'
+import './wod.test'
+import './wod-programming.test'

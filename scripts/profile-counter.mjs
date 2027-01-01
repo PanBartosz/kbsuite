@@ -1,7 +1,7 @@
 import { chromium } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
-const url = process.env.KB_PROFILE_URL || 'http://127.0.0.1:4173/counter'
+const url = process.env.KB_PROFILE_URL || `http://127.0.0.1:${process.env.KB_BROWSER_PORT || 4173}/counter`
 const seconds = Number(process.env.KB_PROFILE_SECONDS || 60)
 const output = process.env.KB_PROFILE_OUTPUT || '/tmp/kb-suite-counter-profile.json'
 const executablePath = process.env.KB_BROWSER_PATH || (existsSync('/opt/brave.com/brave/brave') ? '/opt/brave.com/brave/brave' : undefined)
@@ -43,7 +43,7 @@ try {
     }
   })
   await page.goto(url)
-  await page.locator('.controls').getByRole('button', { name: 'Start', exact: true }).click()
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
   await page.waitForFunction(() => window.__kbProfile.completed >= 10 || window.__kbProfile.errors.length > 0, undefined, { timeout: 90000 })
   const samples = []
   for (let i = 0; i < seconds; i++) {
@@ -57,5 +57,7 @@ try {
     resultAgeP95Ms: percentile(metrics.resultAgeMs, 0.95), inferenceP95Ms: percentile(metrics.inferenceMs, 0.95), samples }
   await writeFile(output, JSON.stringify(report, null, 2))
   console.log(JSON.stringify({ output, completed: report.completed, maxInFlight: report.maxInFlight, resultAgeP95Ms: report.resultAgeP95Ms, errors: report.errors }))
-  if (report.errors.length || !report.completed) process.exitCode = 1
+  if (report.errors.length || !report.completed || report.maxInFlight > 1) {
+    throw new Error('Counter profile failed. See ' + output)
+  }
 } finally { await browser.close() }

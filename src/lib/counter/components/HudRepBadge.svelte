@@ -1,7 +1,7 @@
 <script lang="ts">
   import { effectiveMode, repCount, runState } from '$lib/counter/stores/session'
 
-  $: display = $runState === 'idle' || $effectiveMode === 'disabled' ? '—' : String($repCount)
+  let display = $derived($runState === 'idle' || $effectiveMode === 'disabled' ? '—' : String($repCount))
 </script>
 
 <div class="rep-badge" aria-label="Repetition count">
@@ -22,7 +22,7 @@
         var(--color-accent) 45%,
         var(--hud-surface-border, var(--color-border))
       );
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 0.55rem;
     color: var(--color-text-primary);
     backdrop-filter: blur(var(--hud-blur, 0px));

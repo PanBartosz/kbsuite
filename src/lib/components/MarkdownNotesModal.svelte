@@ -1,53 +1,68 @@
 <script lang="ts">
-  import { createEventDispatcher, onDestroy, tick } from 'svelte'
-  import { browser } from '$app/environment'
+  import { onDestroy, tick } from 'svelte'
+  import { browser } from '$app/env'
   import { modal } from '$lib/actions/modal'
   import { renderMarkdownToHtml } from '$lib/markdown/render'
   import { settings, openSettingsModal } from '$lib/stores/settings'
   import { defaultNotesTemplates, type NotesTemplate } from '$lib/notes/templates'
 
-  export let open = false
-  export let title = 'Notes'
-  export let subtitle = ''
-  export let value = ''
-  export let statsMarkdown = ''
-  export let saveDisabled = false
-  export let saving = false
-  export let saveStatus = ''
-  export let saveError = ''
+  interface Props {
+    onClose?: () => void
+    onSave?: (value: string) => void
+    onValueChange?: (value: string) => void
+    open?: boolean;
+    title?: string;
+    subtitle?: string;
+    value?: string;
+    statsMarkdown?: string;
+    saveDisabled?: boolean;
+    saving?: boolean;
+    saveStatus?: string;
+    saveError?: string;
+  }
 
-  const dispatch = createEventDispatcher()
+  let {
+    onClose, onSave, onValueChange,
+    open = false,
+    title = 'Notes',
+    subtitle = '',
+    value = '',
+    statsMarkdown = '',
+    saveDisabled = false,
+    saving = false,
+    saveStatus = '',
+    saveError = ''
+  }: Props = $props();
 
-  let viewMode: 'split' | 'edit' | 'preview' = 'split'
-  let vimEnabled = false
-  let templates: NotesTemplate[] = defaultNotesTemplates()
-  let templateId = 'kb_comp'
+  let viewMode: 'split' | 'edit' | 'preview' = $state('split')
+  let vimEnabled = $derived($settings.editor?.vimMode ?? false)
+  let templates: NotesTemplate[] = $derived(Array.isArray($settings.editor?.notesTemplates) && $settings.editor.notesTemplates.length
+        ? $settings.editor.notesTemplates
+        : defaultNotesTemplates())
+  let templateId = $state('kb_comp')
 
-  let monacoContainer: HTMLDivElement | null = null
-  let vimStatusEl: HTMLDivElement | null = null
+  let monacoContainer: HTMLDivElement | null = $state(null)
+  let vimStatusEl: HTMLDivElement | null = $state(null)
   let editor: any = null
-  let monacoModel: any = null
-  let monacoReady = false
-  let monacoError: string | null = null
+  let monacoModel: any = $state(null)
+  let monacoReady = $state(false)
+  let monacoError: string | null = $state(null)
   let disposeFns: (() => void)[] = []
   let vimMode: any = null
   let vimInitSeq = 0
   let vimInitPromise: Promise<void> | null = null
-  let lastEmitted = value ?? ''
-  let previewHtml = ''
+  let lastEmitted = ''
+  let previewHtml = $derived((value ?? '').trim() ? renderMarkdownToHtml(value) : '')
 
-  $: vimEnabled = $settings.editor?.vimMode ?? false
-  $: templates =
-    Array.isArray($settings.editor?.notesTemplates) && $settings.editor.notesTemplates.length
-      ? $settings.editor.notesTemplates
-      : defaultNotesTemplates()
-  $: if (templates.length && !templates.some((t) => t.id === templateId)) {
-    templateId = templates[0]?.id ?? 'kb_comp'
-  }
+  $effect(() => {
+    if (templates.length && !templates.some((t) => t.id === templateId)) {
+      templateId = templates[0]?.id ?? 'kb_comp'
+    }
+  })
 
-  const close = () => dispatch('close')
+  const close = () => onClose?.()
   const currentValue = () => monacoModel?.getValue?.() ?? value ?? ''
-  const save = () => dispatch('save', currentValue())
+  const save = () => onSave?.(currentValue())
 
   const destroyMonaco = () => {
     disposeFns.forEach((fn) => {
@@ -74,14 +89,14 @@
     const next = monacoModel?.getValue?.() ?? value ?? ''
     if (next === lastEmitted) return
     lastEmitted = next
-    dispatch('valueChange', next)
+    onValueChange?.(next)
   }
 
   const insertText = async (text: string) => {
     if (editor?.executeEdits && monacoModel) {
       const selection = editor.getSelection?.()
       if (!selection) {
-        dispatch('valueChange', `${value ?? ''}${text}`)
+        onValueChange?.(`${value ?? ''}${text}`)
         await tick()
         return
       }
@@ -96,7 +111,7 @@
       emitValue()
       return
     }
-    dispatch('valueChange', `${value ?? ''}${text}`)
+    onValueChange?.(`${value ?? ''}${text}`)
     await tick()
   }
 
@@ -104,7 +119,7 @@
     if (editor?.executeEdits && monacoModel) {
       const selection = editor.getSelection?.()
       if (!selection) {
-        dispatch('valueChange', `${value ?? ''}${before}${after}`)
+        onValueChange?.(`${value ?? ''}${before}${after}`)
         await tick()
         return
       }
@@ -115,7 +130,7 @@
       emitValue()
       return
     }
-    dispatch('valueChange', `${before}${value ?? ''}${after}`)
+    onValueChange?.(`${before}${value ?? ''}${after}`)
     await tick()
   }
 
@@ -173,36 +188,11 @@
       monacoError = null
       await tick()
       if (!monacoContainer) throw new Error('Editor container not ready')
-      // @ts-ignore
-      const monacoModule = await import('monaco-editor/esm/vs/editor/editor.api')
-      // @ts-ignore
-      await import('monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution')
-      const monacoEditor: any = (monacoModule as any).editor
-      // Provide a noop worker resolver to silence Monaco's worker warning (we run without workers)
-      if (typeof self !== 'undefined' && !(self as any).MonacoEnvironment) {
-        ;(self as any).MonacoEnvironment = {
-          getWorkerUrl: () =>
-            'data:text/javascript;charset=utf-8,' + encodeURIComponent('self.onmessage = () => self.close();')
-        }
-      }
-      const Uri: any = (monacoModule as any).Uri
-      const modelUri = Uri.parse('file:///notes.md')
-      monacoModel = monacoEditor.createModel(value ?? '', 'markdown', modelUri)
-      monacoEditor.setModelLanguage(monacoModel, 'markdown')
-
-      const prefersLight = document.documentElement.getAttribute('data-theme') === 'light'
-      monacoEditor.defineTheme('kb-theme', {
-        base: prefersLight ? 'vs' : 'vs-dark',
-        inherit: true,
-        rules: [],
-        colors: {
-          'editor.background': prefersLight ? '#f8fafc' : '#0d1628',
-          'editor.foreground': prefersLight ? '#0f172a' : '#e2e8f0',
-          'editorLineNumber.foreground': prefersLight ? '#94a3b8' : '#475569',
-          'editorCursor.foreground': prefersLight ? '#0f172a' : '#e2e8f0',
-          'editor.selectionBackground': prefersLight ? '#cbd5e1' : '#1f2937'
-        }
-      })
+      const container = monacoContainer
+      const { editor: monacoEditor, applyEditorTheme } = await import('$lib/editor/monaco')
+      if (!container.isConnected || monacoContainer !== container) return
+      applyEditorTheme()
+      monacoModel = monacoEditor.createModel(value ?? '', 'markdown')
 
       editor = monacoEditor.create(monacoContainer!, {
         model: monacoModel,
@@ -241,26 +231,29 @@
     initMonaco()
   }
 
-  $: if (open) {
-    ensureOpen()
-  } else {
-    destroyMonaco()
-  }
-
-  $: if (monacoReady && monacoModel) {
-    const current = monacoModel.getValue()
-    if (value !== current) {
-      monacoModel.setValue(value ?? '')
-      lastEmitted = value ?? ''
+  $effect(() => {
+    if (open) {
+      ensureOpen()
+    } else {
+      destroyMonaco()
     }
-  }
+  })
 
-  $: if (open) {
-    vimEnabled && vimEnabled
-    syncVim()
-  }
+  $effect(() => {
+    if (monacoReady && monacoModel) {
+      const current = monacoModel.getValue()
+      if (value !== current) {
+        monacoModel.setValue(value ?? '')
+        lastEmitted = value ?? ''
+      }
+    }
+  })
 
-  $: previewHtml = (value ?? '').trim() ? renderMarkdownToHtml(value) : ''
+  $effect(() => {
+    if (open) {
+      syncVim()
+    }
+  })
 
   onDestroy(() => {
     destroyMonaco()
@@ -273,12 +266,13 @@
     role="button"
     tabindex="0"
     aria-label="Close modal"
-    on:click={close}
-    on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && close()}
+    onclick={close}
+    onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && close()}
   ></div>
   <div
     class="notes-modal"
-    use:modal={{ onClose: close, closeOnEscape: !vimEnabled, initialFocus: '.notes-modal__close' }}
+    role="dialog" aria-modal="true" aria-label={title || "Workout journal"}
+    {@attach modal(() => ({ onClose: close, closeOnEscape: !vimEnabled, initialFocus: '.notes-modal__close' }))}
   >
     <header class="notes-head">
       <div>
@@ -290,22 +284,22 @@
         {#if vimEnabled}
           <span class="vim-pill muted tiny" title="Vim keybindings enabled in Settings">Vim</span>
         {/if}
-        <button class="ghost small" type="button" on:click={openSettingsModal}>Settings</button>
-        <button class="ghost small notes-modal__close" type="button" on:click={close} aria-label="Close">✕</button>
+        <button class="ghost small" type="button" onclick={openSettingsModal}>Settings</button>
+        <button class="ghost small notes-modal__close" type="button" onclick={close} aria-label="Close">✕</button>
       </div>
     </header>
 
     <div class="toolbar">
       <div class="toolbar-group">
-        <button class="ghost small" type="button" title="Bold" on:click={() => wrapSelection('**', '**')}>
+        <button class="ghost small" type="button" title="Bold" onclick={() => wrapSelection('**', '**')}>
           <strong>B</strong>
         </button>
-        <button class="ghost small" type="button" title="Italic" on:click={() => wrapSelection('*', '*')}>
+        <button class="ghost small" type="button" title="Italic" onclick={() => wrapSelection('*', '*')}>
           <em>I</em>
         </button>
-        <button class="ghost small" type="button" title="Code" on:click={() => wrapSelection('`', '`')}>Code</button>
-        <button class="ghost small" type="button" title="Quote" on:click={() => insertText('\n> ')}>Quote</button>
-        <button class="ghost small" type="button" title="Task" on:click={() => insertText('\n- [ ] ')}>Task</button>
+        <button class="ghost small" type="button" title="Code" onclick={() => wrapSelection('`', '`')}>Code</button>
+        <button class="ghost small" type="button" title="Quote" onclick={() => insertText('\n> ')}>Quote</button>
+        <button class="ghost small" type="button" title="Task" onclick={() => insertText('\n- [ ] ')}>Task</button>
       </div>
       <div class="toolbar-group">
         <select class="compact" bind:value={templateId}>
@@ -316,40 +310,38 @@
         <button
           class="ghost small"
           type="button"
-          on:click={insertTemplate}
+          onclick={insertTemplate}
           disabled={!templates.find((t) => t.id === templateId)?.body?.trim()}
         >
           Insert template
         </button>
-        <button class="ghost small" type="button" on:click={insertSnapshot} disabled={!statsMarkdown.trim()}>
+        <button class="ghost small" type="button" onclick={insertSnapshot} disabled={!statsMarkdown.trim()}>
           Insert snapshot
         </button>
       </div>
       <div class="toolbar-group view-modes">
-        <button class:active={viewMode === 'edit'} class="ghost small" type="button" on:click={() => (viewMode = 'edit')}>
+        <button class={['ghost small', { active: viewMode === 'edit' }]} type="button" onclick={() => (viewMode = 'edit')}>
           Edit
         </button>
         <button
-          class:active={viewMode === 'split'}
-          class="ghost small"
+          class={['ghost small', { active: viewMode === 'split' }]}
           type="button"
-          on:click={() => (viewMode = 'split')}
+          onclick={() => (viewMode = 'split')}
         >
           Split
         </button>
         <button
-          class:active={viewMode === 'preview'}
-          class="ghost small"
+          class={['ghost small', { active: viewMode === 'preview' }]}
           type="button"
-          on:click={() => (viewMode = 'preview')}
+          onclick={() => (viewMode = 'preview')}
         >
           Preview
         </button>
       </div>
     </div>
 
-    <div class="panes" class:panes--split={viewMode === 'split'}>
-      <div class="pane pane--editor" class:hidden={viewMode === 'preview'}>
+    <div class={['panes', { 'panes--split': viewMode === 'split' }]}>
+      <div class={['pane pane--editor', { hidden: viewMode === 'preview' }]}>
         <div class="editor-shell">
           <div class="monaco" hidden={!monacoReady} bind:this={monacoContainer}></div>
           {#if !monacoReady}
@@ -363,7 +355,7 @@
                 rows="12"
                 value={value}
                 placeholder="Write your session notes in Markdown…"
-                on:input={(e) => dispatch('valueChange', e.currentTarget.value)}
+                oninput={(e) => onValueChange?.(e.currentTarget.value)}
               ></textarea>
             </div>
           {/if}
@@ -371,7 +363,7 @@
         <div class="vim-status" bind:this={vimStatusEl}></div>
       </div>
 
-      <div class="pane pane--preview" class:hidden={viewMode === 'edit'}>
+      <div class={['pane pane--preview', { hidden: viewMode === 'edit' }]}>
         <div class="preview markdown">
           {#if previewHtml}
             {@html previewHtml}
@@ -385,10 +377,10 @@
     <footer class="notes-foot">
       <p class="muted tiny">{value.length} chars · Markdown</p>
       <div class="notes-foot__actions">
-        <button class="primary" type="button" on:click={save} disabled={saving || saveDisabled}>
+        <button class="primary" type="button" onclick={save} disabled={saving || saveDisabled}>
           {saving ? 'Saving…' : 'Save'}
         </button>
-        <button class="ghost" type="button" on:click={close}>Close</button>
+        <button class="ghost" type="button" onclick={close}>Close</button>
         {#if saveStatus}<span class="muted tiny">{saveStatus}</span>{/if}
         {#if saveError}<span class="error tiny">{saveError}</span>{/if}
       </div>
@@ -415,7 +407,7 @@
     height: min(92vh, 900px);
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 1rem;
     display: flex;
     flex-direction: column;
@@ -449,7 +441,7 @@
 
 	  button {
 	    padding: 0.55rem 0.8rem;
-	    border-radius: 10px;
+	    border-radius: var(--radius-control);
 	    border: 1px solid var(--color-border);
 	    background: var(--color-surface-1);
 	    color: var(--color-text-primary);
@@ -508,7 +500,7 @@
 
   select.compact {
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.4rem 0.55rem;
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -534,7 +526,7 @@
 
   .pane {
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     background: var(--color-surface-1);
     overflow: hidden;
     min-height: 0;
@@ -569,7 +561,7 @@
   .editor-fallback textarea {
     flex: 1;
     width: 100%;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -623,7 +615,7 @@
   .preview.markdown :global(pre) {
     background: color-mix(in srgb, var(--color-surface-2) 85%, transparent);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 0.65rem 0.75rem;
     overflow: auto;
   }

@@ -1,27 +1,36 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { invalidateAll } from '$app/navigation'
+  import { clearSummaryDraft, closeSummaryModal } from '$lib/stats/summaryStore'
+  import { loadPendingCount } from '$lib/stores/shares'
 
-  let username = ''
-  let password = ''
-  let mode: 'login' | 'register' = 'login'
-  let status = ''
-  let error = ''
-  let userId: string | null = null
-  let usernameCurrent: string | null = null
-  let isAnonymous = true
-  let tokenName = ''
+  let username = $state('')
+  let password = $state('')
+  let mode: 'login' | 'register' = $state('login')
+  let status = $state('')
+  let keepGuest = $state(false)
+  let pending = $state(false)
+  let guestPlan = $state('')
+  let error = $state('')
+  let userId: string | null = $state(null)
+  let usernameCurrent: string | null = $state(null)
+  let isAnonymous = $state(true)
+  let tokenName = $state('')
   let apiTokens: {
     id: string
     name: string
     token_prefix: string
     created_at: number | null
     last_used_at: number | null
-  }[] = []
-  let generatedToken = ''
-  let tokenStatus = ''
-  let tokenError = ''
+  }[] = $state([])
+  let generatedToken = $state('')
+  let tokenStatus = $state('')
+  let tokenError = $state('')
 
   const submit = async () => {
+    if (pending) return
+    pending = true
+    const keepGuestId = mode === 'register' && keepGuest && isAnonymous && userId ? userId : undefined
     status = ''
     error = ''
     const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register'
@@ -29,11 +38,27 @@
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password })
+        body: JSON.stringify({ username, password, keepGuestId })
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         throw new Error(data?.error ?? 'Request failed')
+      }
+      password = ''
+      keepGuest = false
+      apiTokens = []
+      generatedToken = ''
+      tokenStatus = ''
+      tokenError = ''
+      if (keepGuestId && guestPlan && data?.userId === keepGuestId) {
+        window.location.assign('/plan?share=' + encodeURIComponent(guestPlan))
+        return
+      }
+      if (userId !== data.userId) {
+        closeSummaryModal()
+        clearSummaryDraft()
+        await invalidateAll()
+        void loadPendingCount()
       }
       userId = data?.userId ?? null
       usernameCurrent = data?.username ?? null
@@ -41,6 +66,18 @@
       await fetchSession()
     } catch (err) {
       error = (err as any)?.message ?? 'Request failed'
+    } finally { pending = false }
+  }
+
+  const signOut = async () => {
+    pending = true
+    try {
+      const result = await fetch('/api/auth/logout', { method:'POST' })
+      if (!result.ok) throw new Error()
+      window.location.assign('/auth')
+    } catch {
+      error = 'Could not sign out. Try again.'
+      pending = false
     }
   }
 
@@ -137,30 +174,54 @@
     }).format(new Date(value))
   }
 
-  onMount(fetchSession)
+  onMount(() => {
+    guestPlan = new URLSearchParams(location.search).get('guestPlan') ?? ''
+    if (guestPlan) mode = 'register'
+    void fetchSession()
+  })
 </script>
 
 <div class="auth-page">
   <header>
     <h1>Account</h1>
-    <p>Register or log in with username/password.</p>
+    {#if userId && !isAnonymous}
+      <button class="secondary" type="button" disabled={pending} onclick={signOut}>Sign out</button>
+    {/if}
   </header>
+  {#if userId && !isAnonymous}
+    <p class="muted small">Signing out leaves device settings and any locally stored AI key in this browser.</p>
+  {/if}
 
-  <div class="card">
+  <form class="card" onsubmit={(event) => { event.preventDefault(); submit() }}>
     <div class="tabs">
-      <button class:active={mode === 'login'} on:click={() => (mode = 'login')}>Login</button>
-      <button class:active={mode === 'register'} on:click={() => (mode = 'register')}>Register</button>
+      <button type="button" disabled={pending} class={{ active: mode === 'login' }} onclick={() => (mode = 'login')}>Login</button>
+      <button type="button" disabled={pending} class={{ active: mode === 'register' }} onclick={() => (mode = 'register')}>Register</button>
     </div>
 
     <label>
       <span>Username</span>
-      <input bind:value={username} placeholder="yourname" />
+      <input name="username" autocomplete="username" required bind:value={username} placeholder="yourname" />
     </label>
     <label>
       <span>Password</span>
-      <input type="password" bind:value={password} placeholder="••••••••" />
+      <input type="password" name="password" required autocomplete={mode === 'login' ? 'current-password' : 'new-password'} bind:value={password} placeholder="••••••••" />
     </label>
-    <button class="primary" on:click={submit} disabled={!username || !password}>
+    {#if mode === 'register' && isAnonymous && userId}
+      <label class="keep-guest">
+        <input type="checkbox" bind:checked={keepGuest} disabled={pending}/>
+        <span>Keep my guest workouts, history, WOD profile and settings</span>
+      </label>
+      <p class="muted small">
+        {#if keepGuest}
+          Only keep records that belong to you.{guestPlan ? ' After registration you can share your saved plan.' : ''}
+        {:else}
+          This creates a separate account. Your current guest records will be left behind.
+        {/if}
+      </p>
+    {:else if mode === 'login' && guestPlan}
+      <p class="muted small">Signing in switches accounts. Download the guest plan before switching if you want to keep a copy.</p>
+    {/if}
+    <button class="primary" type="submit" disabled={pending || !username || !password || (mode === 'register' && !!guestPlan && !userId)}>
       {mode === 'login' ? 'Login' : 'Register'}
     </button>
     {#if status}<p class="status">{status}</p>{/if}
@@ -173,16 +234,16 @@
         {/if}
       </p>
     {/if}
-  </div>
+  </form>
 
   {#if userId && !isAnonymous}
     <section class="card api-card">
       <header class="card-header">
         <div>
           <h2>API tokens</h2>
-          <p class="muted small">Use bearer tokens with `/api/v1` integrations.</p>
+          <p class="muted small">Use bearer tokens with <code>/api/v1</code> integrations.</p>
         </div>
-        <button class="secondary" type="button" on:click={loadApiTokens}>Refresh</button>
+        <button class="secondary" type="button" onclick={loadApiTokens}>Refresh</button>
       </header>
 
       <div class="token-create">
@@ -190,7 +251,7 @@
           <span>Token name</span>
           <input bind:value={tokenName} placeholder="Hermes" />
         </label>
-        <button class="primary" type="button" on:click={createApiToken}>Generate token</button>
+        <button class="primary" type="button" onclick={createApiToken}>Generate token</button>
       </div>
 
       {#if generatedToken}
@@ -199,7 +260,7 @@
             <span>New token</span>
             <input readonly value={generatedToken} />
           </label>
-          <button class="secondary" type="button" on:click={copyGeneratedToken}>Copy</button>
+          <button class="secondary" type="button" onclick={copyGeneratedToken}>Copy</button>
         </div>
       {/if}
 
@@ -216,7 +277,7 @@
                 <span class="muted small">Created {formatDate(token.created_at)}</span>
                 <span class="muted small">Last used {formatDate(token.last_used_at)}</span>
               </div>
-              <button class="danger" type="button" on:click={() => revokeApiToken(token.id)}>
+              <button class="danger" type="button" onclick={() => revokeApiToken(token.id)}>
                 Revoke
               </button>
             </li>
@@ -238,13 +299,14 @@
     flex-direction: column;
     gap: 1rem;
   }
+  header { display:flex; align-items:center; justify-content:space-between; }
   header h1 {
     margin: 0;
   }
   .card {
     border: 1px solid var(--color-border);
     background: var(--color-surface-2);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 1rem;
     display: flex;
     flex-direction: column;
@@ -273,14 +335,17 @@
   }
   input {
     padding: 0.55rem 0.7rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
   }
+  .keep-guest { display: flex; flex-direction: row; align-items: center; gap: .55rem; margin-block: .4rem 0; }
+  .keep-guest input { min-height: 0; height: 1.15rem; width: 1.15rem; flex-shrink: 0; }
+  .keep-guest + p { margin: -.35rem 0 .45rem 1.7rem; }
   .primary {
     padding: 0.65rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: none;
     background: linear-gradient(135deg, var(--color-accent), var(--color-accent-hover));
     color: var(--color-text-inverse);
@@ -289,7 +354,7 @@
   .secondary,
   .danger {
     padding: 0.55rem 0.7rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -322,7 +387,7 @@
     align-items: center;
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.7rem;
   }
   .token-list li div {
@@ -340,7 +405,7 @@
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     padding: 0.45rem 0.75rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     cursor: pointer;
   }
   .tabs button.active {

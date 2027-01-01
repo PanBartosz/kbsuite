@@ -1,4 +1,5 @@
-import { browser } from '$app/environment'
+import { fromAction } from 'svelte/attachments'
+import { browser } from '$app/env'
 
 export type ModalBehaviorOptions = {
   onClose?: () => void
@@ -65,7 +66,9 @@ const maybeRemoveEscapeListener = () => {
   escapeListenerAttached = false
 }
 
-export const modal = (node: HTMLElement, opts: ModalBehaviorOptions = {}) => {
+export const modal = (getOptions: () => ModalBehaviorOptions) => fromAction(manageModal, getOptions)
+
+const manageModal = (node: HTMLElement, opts: ModalBehaviorOptions) => {
   if (!browser) return {}
 
   const id = createId()

@@ -4,7 +4,7 @@
   import { repCount } from '$lib/counter/stores/session'
   import { setLatestRepCount } from '$lib/stats/summaryStore'
 
-  let sessionRef: any
+  let sessionRef: any = $state()
 
   const unsubscribe = repCount.subscribe((value) => setLatestRepCount(value))
 
@@ -12,6 +12,9 @@
     unsubscribe?.()
   })
 
+  export function restore(count: number, paused: boolean) {
+    sessionRef?.restoreSession?.(count, paused)
+  }
   export function start() {
     sessionRef?.startSession?.()
   }

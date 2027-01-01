@@ -7,6 +7,14 @@ npm-debug.log*
 Dockerfile*
 docker-compose*.yml
 .git
+.github
+.agents
+.codex
 data
 test-results
 playwright-report
+tests
+scripts
+docs
+*.md
+playwright.config.ts

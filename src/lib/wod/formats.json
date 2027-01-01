@@ -1,0 +1,917 @@
+[
+  {
+    "id": "mobilise",
+    "name": "Joint prep",
+    "roles": [
+      "prep"
+    ],
+    "style": "flow",
+    "work": [
+      35
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 3,
+    "stations": 3,
+    "demand": 1,
+    "pace": 1,
+    "load": 1,
+    "instruction": "Move slowly through a comfortable range before building speed."
+  },
+  {
+    "id": "activate",
+    "name": "Dynamic prep",
+    "roles": [
+      "prep"
+    ],
+    "style": "flow",
+    "work": [
+      45
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 3,
+    "stations": 4,
+    "demand": 1,
+    "pace": 1,
+    "load": 1,
+    "instruction": "Finish by rehearsing the movement you are about to train."
+  },
+  {
+    "id": "primer",
+    "name": "Movement prep",
+    "roles": [
+      "prep"
+    ],
+    "style": "flow",
+    "work": [
+      30
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 3,
+    "stations": 2,
+    "demand": 1,
+    "pace": 1,
+    "load": 1,
+    "instruction": "Start small and build range, then take your warm-up sets."
+  },
+  {
+    "id": "downshift",
+    "name": "Easy mobility",
+    "roles": [
+      "mobility"
+    ],
+    "style": "flow",
+    "work": [
+      60
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 3,
+    "stations": 2,
+    "demand": 1,
+    "pace": 1,
+    "load": 1,
+    "instruction": "Ease back into an unhurried rhythm."
+  },
+  {
+    "id": "reset",
+    "name": "Mobility flow",
+    "roles": [
+      "mobility"
+    ],
+    "style": "flow",
+    "work": [
+      45
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 3,
+    "stations": 3,
+    "demand": 1,
+    "pace": 1,
+    "load": 1,
+    "instruction": "Breathe at an easy pace. Let the range increase gradually."
+  },
+  {
+    "id": "explore",
+    "name": "Range practice",
+    "roles": [
+      "mobility"
+    ],
+    "style": "flow",
+    "work": [
+      60
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 4,
+    "stations": 4,
+    "demand": 1,
+    "pace": 1,
+    "load": 1,
+    "instruction": "Stay in controlled ranges and repeat without rushing."
+  },
+  {
+    "id": "easy-reps",
+    "name": "Technical repeats",
+    "roles": [
+      "sport"
+    ],
+    "style": "pace",
+    "work": [
+      30
+    ],
+    "rest": 60,
+    "min": 2,
+    "max": 10,
+    "stations": 1,
+    "demand": 1,
+    "pace": 0.9,
+    "load": 0.9,
+    "instruction": "Prioritise a quiet rack or fixation. Put the bell down between efforts."
+  },
+  {
+    "id": "arm-minutes",
+    "name": "One minute per arm",
+    "roles": [
+      "sport"
+    ],
+    "style": "pace",
+    "perArm": true,
+    "work": [
+      60
+    ],
+    "rest": 60,
+    "min": 1,
+    "max": 6,
+    "stations": 1,
+    "demand": 1,
+    "pace": 1,
+    "load": 0.95,
+    "instruction": "Stay on one arm for a full interval. Park the bell, rest, then repeat on the other arm at the same pace. Both arms complete one cycle."
+  },
+  {
+    "id": "minutes",
+    "name": "One-minute intervals",
+    "roles": [
+      "sport"
+    ],
+    "style": "pace",
+    "work": [
+      60
+    ],
+    "rest": 60,
+    "min": 2,
+    "max": 12,
+    "stations": 1,
+    "demand": 2,
+    "pace": 1,
+    "load": 1,
+    "instruction": "Spread the reps evenly. Take the entire rest interval."
+  },
+  {
+    "id": "ninety",
+    "name": "90-second repeats",
+    "roles": [
+      "sport"
+    ],
+    "style": "pace",
+    "work": [
+      90
+    ],
+    "rest": 90,
+    "min": 2,
+    "max": 8,
+    "stations": 1,
+    "demand": 2,
+    "pace": 0.95,
+    "load": 1,
+    "instruction": "Repeat the same rhythm after a full break."
+  },
+  {
+    "id": "doubles",
+    "name": "Two-minute repeats",
+    "roles": [
+      "sport"
+    ],
+    "style": "pace",
+    "work": [
+      120
+    ],
+    "rest": 120,
+    "min": 2,
+    "max": 6,
+    "stations": 1,
+    "demand": 2,
+    "pace": 0.9,
+    "load": 0.95,
+    "instruction": "Use the first set to find a pace you can repeat."
+  },
+  {
+    "id": "long-reps",
+    "name": "Extended repeats",
+    "roles": [
+      "sport"
+    ],
+    "style": "pace",
+    "work": [
+      180
+    ],
+    "rest": 240,
+    "min": 2,
+    "max": 4,
+    "stations": 1,
+    "demand": 3,
+    "pace": 0.85,
+    "load": 0.9,
+    "instruction": "Aim for a stable second half. Keep the break between sets."
+  },
+  {
+    "id": "down-ladder",
+    "name": "Descending ladder",
+    "roles": [
+      "sport"
+    ],
+    "style": "pace",
+    "work": [
+      180,
+      120,
+      60
+    ],
+    "rest": 120,
+    "min": 1,
+    "max": 2,
+    "stations": 1,
+    "demand": 3,
+    "pace": 0.9,
+    "load": 0.95,
+    "instruction": "Hold the pace while the sets shorten. Avoid a sprint finish."
+  },
+  {
+    "id": "up-ladder",
+    "name": "Ascending ladder",
+    "roles": [
+      "sport"
+    ],
+    "style": "pace",
+    "work": [
+      30,
+      60,
+      90
+    ],
+    "rest": 75,
+    "min": 1,
+    "max": 3,
+    "stations": 1,
+    "demand": 2,
+    "pace": 0.9,
+    "load": 0.9,
+    "instruction": "Rehearse short sets before the longest effort."
+  },
+  {
+    "id": "pyramid",
+    "name": "Time pyramid",
+    "roles": [
+      "sport"
+    ],
+    "style": "pace",
+    "work": [
+      60,
+      90,
+      120,
+      90,
+      60
+    ],
+    "rest": 60,
+    "min": 1,
+    "max": 2,
+    "stations": 1,
+    "demand": 3,
+    "pace": 0.9,
+    "load": 0.9,
+    "instruction": "Use one rhythm up and down the ladder."
+  },
+  {
+    "id": "continuous",
+    "name": "Steady set",
+    "roles": [
+      "sport"
+    ],
+    "style": "pace",
+    "work": [
+      300
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 1,
+    "stations": 1,
+    "demand": 3,
+    "pace": 0.8,
+    "load": 0.85,
+    "instruction": "Sustain quality across a single submaximal set. No test pace."
+  },
+  {
+    "id": "gs-clock",
+    "name": "GS EMOM",
+    "roles": [
+      "sport"
+    ],
+    "style": "clock",
+    "work": [
+      60
+    ],
+    "rest": 0,
+    "min": 3,
+    "max": 10,
+    "stations": 1,
+    "demand": 2,
+    "pace": 0.9,
+    "load": 0.95,
+    "instruction": "Complete the target at the start of each minute and rest in the time left."
+  },
+  {
+    "id": "two-lifts",
+    "name": "Alternating GS",
+    "roles": [
+      "sport"
+    ],
+    "style": "pace",
+    "work": [
+      60
+    ],
+    "rest": 60,
+    "min": 2,
+    "max": 5,
+    "stations": 2,
+    "demand": 2,
+    "pace": 0.85,
+    "load": 0.9,
+    "instruction": "Two disciplines with the same clock. Reset the rack between sets."
+  },
+  {
+    "id": "press-minutes",
+    "name": "Strength EMOM",
+    "roles": [
+      "strength"
+    ],
+    "style": "clock",
+    "work": [
+      60
+    ],
+    "rest": 0,
+    "min": 2,
+    "max": 8,
+    "stations": 1,
+    "demand": 2,
+    "pace": 1,
+    "load": 1,
+    "instruction": "Finish early in the minute. Leave at least two clean reps in reserve."
+  },
+  {
+    "id": "press-ninety",
+    "name": "Every 90 seconds",
+    "roles": [
+      "strength"
+    ],
+    "style": "clock",
+    "work": [
+      90
+    ],
+    "rest": 0,
+    "min": 2,
+    "max": 6,
+    "stations": 1,
+    "demand": 2,
+    "pace": 1,
+    "load": 1,
+    "instruction": "Take a full reset after each set. Keep a few reps in reserve."
+  },
+  {
+    "id": "press-easy",
+    "name": "Practice sets",
+    "roles": [
+      "strength"
+    ],
+    "style": "sets",
+    "work": [
+      30
+    ],
+    "rest": 60,
+    "min": 2,
+    "max": 6,
+    "stations": 1,
+    "demand": 1,
+    "pace": 0.85,
+    "load": 0.95,
+    "instruction": "A small set with several reps in reserve. Rest even when it feels easy."
+  },
+  {
+    "id": "press-rest",
+    "name": "Strength sets",
+    "roles": [
+      "strength"
+    ],
+    "style": "sets",
+    "work": [
+      40
+    ],
+    "rest": 100,
+    "min": 2,
+    "max": 6,
+    "stations": 1,
+    "demand": 3,
+    "pace": 0.85,
+    "load": 1,
+    "instruction": "Keep the bell path consistent. Use the full rest after each side."
+  },
+  {
+    "id": "assist",
+    "name": "Accessory sets",
+    "roles": [
+      "support"
+    ],
+    "style": "sets",
+    "work": [
+      45
+    ],
+    "rest": 45,
+    "min": 1,
+    "max": 5,
+    "stations": 1,
+    "demand": 1,
+    "pace": 1,
+    "load": 1,
+    "instruction": "Move deliberately and put the bell down if the shape changes."
+  },
+  {
+    "id": "assist-pair",
+    "name": "Paired assistance",
+    "roles": [
+      "support"
+    ],
+    "style": "sets",
+    "work": [
+      40
+    ],
+    "rest": 20,
+    "min": 1,
+    "max": 5,
+    "stations": 2,
+    "demand": 1,
+    "pace": 0.85,
+    "load": 0.9,
+    "instruction": "Alternate complementary movements with a short reset."
+  },
+  {
+    "id": "assist-clock",
+    "name": "Accessory EMOM",
+    "roles": [
+      "support"
+    ],
+    "style": "clock",
+    "work": [
+      60
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 6,
+    "stations": 2,
+    "demand": 2,
+    "pace": 1,
+    "load": 0.95,
+    "instruction": "Finish each task within the minute. Use the rest to change stations."
+  },
+  {
+    "id": "stability",
+    "name": "Control circuit",
+    "roles": [
+      "support"
+    ],
+    "style": "sets",
+    "work": [
+      30
+    ],
+    "rest": 30,
+    "min": 1,
+    "max": 4,
+    "stations": 3,
+    "demand": 1,
+    "pace": 0.75,
+    "load": 0.9,
+    "instruction": "Keep every station repeatable. Use the break to set up."
+  },
+  {
+    "id": "stations",
+    "name": "EMOM triplet",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "clock",
+    "work": [
+      60
+    ],
+    "rest": 0,
+    "min": 2,
+    "max": 6,
+    "stations": 3,
+    "demand": 2,
+    "pace": 1,
+    "load": 0.9,
+    "instruction": "One task per minute. Respect the remaining time as rest."
+  },
+  {
+    "id": "four-stations",
+    "name": "Four-station EMOM",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "clock",
+    "work": [
+      60
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 6,
+    "stations": 4,
+    "demand": 2,
+    "pace": 0.9,
+    "load": 0.9,
+    "instruction": "Stay smooth on all four stations. Finish each target early."
+  },
+  {
+    "id": "easy-pair",
+    "name": "Easy intervals",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "sets",
+    "work": [
+      30
+    ],
+    "rest": 30,
+    "min": 2,
+    "max": 6,
+    "stations": 2,
+    "demand": 1,
+    "pace": 0.7,
+    "load": 0.8,
+    "instruction": "Move evenly and keep the break between stations."
+  },
+  {
+    "id": "cruise",
+    "name": "Timed circuit",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "sets",
+    "work": [
+      40
+    ],
+    "rest": 20,
+    "min": 2,
+    "max": 6,
+    "stations": 3,
+    "demand": 2,
+    "pace": 0.85,
+    "load": 0.85,
+    "instruction": "Repeat the same effort on the last round as the first."
+  },
+  {
+    "id": "swing-minute",
+    "name": "Single movement EMOM",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "clock",
+    "work": [
+      60
+    ],
+    "rest": 0,
+    "min": 3,
+    "max": 10,
+    "stations": 1,
+    "demand": 2,
+    "pace": 1,
+    "load": 1,
+    "instruction": "Stop at the target. Leave enough time to reset.",
+    "patterns": [
+      "hinge",
+      "squat",
+      "pull",
+      "press"
+    ]
+  },
+  {
+    "id": "e2mom",
+    "name": "E2MOM",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "clock",
+    "work": [
+      120
+    ],
+    "rest": 0,
+    "min": 2,
+    "max": 8,
+    "stations": 1,
+    "demand": 2,
+    "pace": 1.5,
+    "load": 0.95,
+    "instruction": "One short task every two minutes. Do not fill the whole window.",
+    "patterns": [
+      "hinge",
+      "squat",
+      "pull",
+      "press"
+    ]
+  },
+  {
+    "id": "amrap",
+    "name": "Quality AMRAP",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "amrap",
+    "work": [
+      480
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 1,
+    "stations": 3,
+    "demand": 3,
+    "pace": 0.8,
+    "load": 0.85,
+    "instruction": "Count repeatable rounds plus extra reps. Pause as needed and keep the same form.",
+    "maxMovementDemand": 2
+  },
+  {
+    "id": "capped",
+    "name": "Capped triplet",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "task",
+    "work": [
+      600
+    ],
+    "rest": 0,
+    "min": 3,
+    "max": 3,
+    "stations": 3,
+    "demand": 3,
+    "pace": 0.85,
+    "load": 0.85,
+    "instruction": "Finish the prescribed rounds within the cap. Record elapsed time or work completed.",
+    "maxMovementDemand": 2
+  },
+  {
+    "id": "quality-pair",
+    "name": "Quality couplet",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "amrap",
+    "work": [
+      360
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 1,
+    "stations": 2,
+    "demand": 2,
+    "maxMovementDemand": 1,
+    "pace": 0.75,
+    "load": 0.8,
+    "instruction": "Alternate two easy tasks. Rest between rounds, stay under the effort target and record only controlled reps."
+  },
+  {
+    "id": "complex-repeat",
+    "name": "Complex repeats",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "sets",
+    "work": [
+      60
+    ],
+    "rest": 60,
+    "min": 2,
+    "max": 8,
+    "stations": 1,
+    "demand": 2,
+    "complex": true,
+    "pace": 1,
+    "load": 0.8,
+    "instruction": "Complete the listed sequence with one load, then take the full rest. One pass means all the steps in order."
+  },
+  {
+    "id": "complex-e2mom",
+    "name": "Complex E2MOM",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "clock",
+    "work": [
+      120
+    ],
+    "rest": 0,
+    "min": 2,
+    "max": 8,
+    "stations": 1,
+    "demand": 2,
+    "complex": true,
+    "pace": 1,
+    "load": 0.85,
+    "instruction": "Start a new sequence every two minutes. Use the same load for every step and rest for the remaining time."
+  },
+  {
+    "id": "press-ladder",
+    "name": "Press ladder",
+    "roles": [
+      "strength"
+    ],
+    "style": "clock",
+    "work": [
+      60,
+      60,
+      60
+    ],
+    "repWave": [
+      1,
+      2,
+      3
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 3,
+    "stations": 1,
+    "demand": 2,
+    "pace": 1,
+    "load": 0.95,
+    "instruction": "Climb to the peak with reps in reserve. Complete each step on both sides before moving up."
+  },
+  {
+    "id": "press-wave",
+    "name": "Press pyramid",
+    "roles": [
+      "strength"
+    ],
+    "style": "sets",
+    "work": [
+      35,
+      35,
+      35,
+      35,
+      35
+    ],
+    "repWave": [
+      1,
+      2,
+      3,
+      2,
+      1
+    ],
+    "rest": 45,
+    "min": 1,
+    "max": 2,
+    "stations": 1,
+    "demand": 3,
+    "pace": 1,
+    "load": 0.9,
+    "instruction": "Build the press in small steps and come back down. Stop each set before the press slows."
+  },
+  {
+    "id": "descending-pair",
+    "name": "Descending couplet",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "clock",
+    "work": [
+      60,
+      60,
+      60
+    ],
+    "repWave": [
+      3,
+      2,
+      1
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 3,
+    "stations": 2,
+    "demand": 2,
+    "pace": 1,
+    "load": 0.9,
+    "instruction": "Take both stations at each step. The work tapers across the three steps. Leave the remaining time for rest."
+  },
+  {
+    "id": "build-pair",
+    "name": "Ascending couplet",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "sets",
+    "work": [
+      40,
+      40,
+      40
+    ],
+    "repWave": [
+      1,
+      2,
+      3
+    ],
+    "rest": 20,
+    "min": 1,
+    "max": 3,
+    "stations": 2,
+    "demand": 2,
+    "pace": 0.9,
+    "load": 0.85,
+    "instruction": "Alternate movements. Keep the final step controlled. Recover fully before repeating the ladder."
+  },
+  {
+    "id": "warmup",
+    "sequence": "warmup",
+    "name": "Progressive warm-up",
+    "roles": [
+      "prep"
+    ],
+    "style": "flow",
+    "work": [
+      60
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 1,
+    "stations": 1,
+    "demand": 1,
+    "instruction": "Build heat, prepare the positions you need and rehearse the first working sets. Continue only while movement is controlled."
+  },
+  {
+    "id": "range",
+    "sequence": "range",
+    "name": "Focused mobility",
+    "roles": [
+      "mobility"
+    ],
+    "style": "flow",
+    "work": [
+      60
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 1,
+    "stations": 1,
+    "demand": 1,
+    "instruction": "Use mild tension, then move through the range under control. Stop if anything hurts."
+  },
+  {
+    "id": "base-interval",
+    "name": "Aerobic intervals",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "sets",
+    "work": [
+      90
+    ],
+    "rest": 30,
+    "min": 2,
+    "max": 12,
+    "stations": 1,
+    "demand": 1,
+    "patterns": [
+      "locomotion"
+    ],
+    "maxMovementDemand": 1,
+    "instruction": "Maintain a pace that lets you speak in full sentences. Keep the effort steady across intervals and ease off during each recovery."
+  },
+  {
+    "id": "base-continuous",
+    "name": "Continuous aerobic effort",
+    "roles": [
+      "conditioning"
+    ],
+    "style": "sets",
+    "work": [
+      300
+    ],
+    "rest": 0,
+    "min": 1,
+    "max": 4,
+    "stations": 1,
+    "demand": 1,
+    "patterns": [
+      "locomotion"
+    ],
+    "maxMovementDemand": 1,
+    "instruction": "Work continuously at a pace that lets you speak in full sentences. Slow down if breathing interrupts speech."
+  }
+]

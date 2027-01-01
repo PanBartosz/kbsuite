@@ -1,9 +1,13 @@
 <script lang="ts">
   import PhaseQueue from '$lib/timer/components/PhaseQueue.svelte'
 
-  export let phases: any[] = []
-  export let activeIndex = -1
-  export let title = 'Timeline'
+  interface Props {
+    phases?: any[];
+    activeIndex?: any;
+    title?: string;
+  }
+
+  let { phases = [], activeIndex = -1, title = 'Timeline' }: Props = $props();
 </script>
 
 <section class="timeline-view">

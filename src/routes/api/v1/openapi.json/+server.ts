@@ -414,6 +414,27 @@ const openapi = {
         },
         required: ['plannedFor']
       },
+      Prescription: {
+        type: 'object',
+        description: 'Optional planned targets for a WOD. Top-level set weight and reps are the actual result.',
+        additionalProperties: false,
+        required: ['movement','format','role','style','goal','bells','effort'],
+        properties: {
+          clock: { type:'boolean', description:'Holds duration for the whole circuit or complex' },
+          unitReps: { type:'integer', minimum:1, maximum:200, description:'Reps in one visit to this station' },
+          movement: { type:'string' }, partOf: { type:'string', description:'Parent complex ID' },
+          format: { type:'string' }, goal: { type:'string' },
+          role: { enum:['prep','sport','strength','support','conditioning','mobility'] },
+          style: { enum:['flow','pace','clock','sets','amrap','task'] },
+          effort: { type:'integer', minimum:1, maximum:10 },
+          performed: { type:'boolean', description:'Confirmed timed station or completed pass' },
+          bells: { type:'integer', minimum:0, maximum:2 },
+          kg: { type:'number', minimum:0.1, maximum:500, description:'Target kg per bell' },
+          target: { type:'number', minimum:1, maximum:9999 },
+          rpm: { type:'number', minimum:0.01, maximum:120 },
+          side: { enum:['left','right','switch'] }
+        }
+      },
       CompletedSet: {
         type: 'object',
         properties: {
@@ -427,6 +448,7 @@ const openapi = {
           duration_s: { type: ['number', 'null'] },
           type: { type: 'string' },
           rpe: { type: ['number', 'null'] },
+          prescription: { $ref: '#/components/schemas/Prescription' },
           auto_filled: { type: 'boolean' }
         }
       },

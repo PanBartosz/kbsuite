@@ -1,45 +1,69 @@
-	<script lang="ts">
-	  import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte'
-	  import Ajv from 'ajv'
-	  import schema from '$lib/timer/config/workout-schema.json'
-	  import { settings } from '$lib/stores/settings'
+<script lang="ts">
+  import { onDestroy, onMount, tick } from 'svelte'
+  import { validateWorkout } from '$lib/timer/lib/validateWorkout'
+  import YAML from 'yaml'
+  import { settings } from '$lib/stores/settings'
 
-  export let title = 'Configuration (YAML)'
-  export let value = ''
-  export let saveName = ''
-  export let parseError: Error | null = null
-  export let hasPendingChanges = false
-  export let previewTotals: { work: number; rest: number; total: number } | null = null
-  export let shareMagicString = ''
-  export let showActions = true
-  export let showShare = true
-  export let showNameInput = true
-  export let disableSave = false
-  export let disableApply = false
-  export let disableRevert = false
-  export let disableReset = false
+  interface Props {
+    onValueChange?: (value: string) => void
+    onOpenHelp?: () => void
+    onSaveNameChange?: (value: string) => void
+    onSave?: () => void
+    onApply?: () => void
+    onRevert?: () => void
+    onReset?: () => void
+    onTriggerImport?: () => void
+    onExport?: () => void
+    onImportChange?: (value: Event) => void
+    onCopyShare?: () => void
+    title?: string;
+    value?: string;
+    saveName?: string;
+    parseError?: Error | null;
+    hasPendingChanges?: boolean;
+    previewTotals?: { work: number; rest: number; total: number } | null;
+    shareMagicString?: string;
+    showActions?: boolean;
+    showShare?: boolean;
+    showNameInput?: boolean;
+    disableSave?: boolean;
+    disableApply?: boolean;
+    disableRevert?: boolean;
+    disableReset?: boolean;
+  }
 
-  const dispatch = createEventDispatcher()
-  const emit = (event: string, detail?: any) => dispatch(event, detail)
+  let {
+    onValueChange, onOpenHelp, onSaveNameChange, onSave, onApply, onRevert, onReset, onTriggerImport, onExport, onImportChange, onCopyShare,
+    title = 'Configuration (YAML)',
+    value = $bindable(''),
+    saveName = $bindable(''),
+    parseError = null,
+    hasPendingChanges = false,
+    previewTotals = null,
+    shareMagicString = '',
+    showActions = true,
+    showShare = true,
+    showNameInput = true,
+    disableSave = false,
+    disableApply = false,
+    disableRevert = false,
+    disableReset = false
+  }: Props = $props();
 
-	  let monacoContainer: HTMLDivElement | null = null
-	  let vimStatusEl: HTMLDivElement | null = null
-	  let editor: any = null
-	  let monacoModel: any = null
-	  let monacoReady = false
-	  let monacoError: string | null = null
-	  let disposeFns: (() => void)[] = []
-	  let vimMode: any = null
-	  let vimInitSeq = 0
-	  let vimInitPromise: Promise<void> | null = null
-	  let vimEnabled = false
-	  let lastEmitted = value
-	  let schemaIssues: string[] = []
+  let monacoContainer: HTMLDivElement | null = $state(null)
+  let vimStatusEl: HTMLDivElement | null = $state(null)
+  let editor: any = null
+  let monacoModel: any = $state(null)
+  let monacoReady = $state(false)
+  let monacoError: string | null = $state(null)
+  let disposeFns: (() => void)[] = []
+  let vimMode: any = null
+  let vimInitSeq = 0
+  let vimInitPromise: Promise<void> | null = null
+  let vimEnabled = $derived($settings.editor?.vimMode ?? false)
+  let lastEmitted = $state(value)
+  let schemaIssues: string[] = $state([])
 
-	  $: vimEnabled = $settings.editor?.vimMode ?? false
-
-	  const ajv = new Ajv({ allErrors: true, strict: false })
-	  const validateSchema = ajv.compile(schema as any)
   const formatAjvError = (err: any) => {
     const path = err?.instancePath || err?.schemaPath || '/'
     let message = err?.message ?? 'Schema validation failed'
@@ -66,60 +90,60 @@
     return `${mins}m ${secs}s`
   }
 
-	  const destroyMonaco = () => {
-	    disposeFns.forEach((fn) => {
-	      try {
-	        fn()
-	      } catch {
-	        // ignore
-	      }
-	    })
-	    disposeFns = []
-	    vimInitSeq += 1
-	    vimInitPromise = null
-	    if (vimMode?.dispose) vimMode.dispose()
-	    vimMode = null
-	    if (vimStatusEl) vimStatusEl.textContent = ''
-	    if (editor?.dispose) editor.dispose()
-	    if (monacoModel?.dispose) monacoModel.dispose()
-	    editor = null
-	    monacoModel = null
-	    monacoReady = false
-	  }
+  const destroyMonaco = () => {
+    disposeFns.forEach((fn) => {
+      try {
+        fn()
+      } catch {
+        // ignore
+      }
+    })
+    disposeFns = []
+    vimInitSeq += 1
+    vimInitPromise = null
+    if (vimMode?.dispose) vimMode.dispose()
+    vimMode = null
+    if (vimStatusEl) vimStatusEl.textContent = ''
+    if (editor?.dispose) editor.dispose()
+    if (monacoModel?.dispose) monacoModel.dispose()
+    editor = null
+    monacoModel = null
+    monacoReady = false
+  }
 
-	  const initVim = async () => {
-	    if (!vimEnabled) return
-	    if (!editor || !vimStatusEl || vimMode) return
-	    if (vimInitPromise) return
-	    const seq = ++vimInitSeq
-	    try {
-	      vimInitPromise = import('monaco-vim').then((mod: any) => {
-	        if (seq !== vimInitSeq) return
-	        if (!vimEnabled) return
-	        if (!editor || !vimStatusEl || vimMode) return
-	        if (typeof mod?.initVimMode !== 'function') return
-	        vimStatusEl.textContent = ''
-	        vimMode = mod.initVimMode(editor, vimStatusEl)
-	      })
-	      await vimInitPromise
-	    } catch {
-	      // ignore
-	    } finally {
-	      if (seq === vimInitSeq) vimInitPromise = null
-	    }
-	  }
+  const initVim = async () => {
+    if (!vimEnabled) return
+    if (!editor || !vimStatusEl || vimMode) return
+    if (vimInitPromise) return
+    const seq = ++vimInitSeq
+    try {
+      vimInitPromise = import('monaco-vim').then((mod: any) => {
+        if (seq !== vimInitSeq) return
+        if (!vimEnabled) return
+        if (!editor || !vimStatusEl || vimMode) return
+        if (typeof mod?.initVimMode !== 'function') return
+        vimStatusEl.textContent = ''
+        vimMode = mod.initVimMode(editor, vimStatusEl)
+      })
+      await vimInitPromise
+    } catch {
+      // ignore
+    } finally {
+      if (seq === vimInitSeq) vimInitPromise = null
+    }
+  }
 
-	  const syncVim = () => {
-	    if (!vimEnabled) {
-	      vimInitSeq += 1
-	      vimInitPromise = null
-	      if (vimMode?.dispose) vimMode.dispose()
-	      vimMode = null
-	      if (vimStatusEl) vimStatusEl.textContent = ''
-	      return
-	    }
-	    initVim()
-	  }
+  const syncVim = () => {
+    if (!vimEnabled) {
+      vimInitSeq += 1
+      vimInitPromise = null
+      if (vimMode?.dispose) vimMode.dispose()
+      vimMode = null
+      if (vimStatusEl) vimStatusEl.textContent = ''
+      return
+    }
+    initVim()
+  }
 
   onDestroy(() => {
     destroyMonaco()
@@ -132,27 +156,11 @@
       if (!monacoContainer) {
         throw new Error('Editor container not ready')
       }
-      // Separate imports to keep TS ignore localized
-      // @ts-ignore
-      const monacoModule = await import('monaco-editor/esm/vs/editor/editor.api')
-      // @ts-ignore
-      await import('monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution')
-      // @ts-ignore
-      const yamlLib = await import('yaml')
-      const YAML: any = yamlLib?.default ?? yamlLib
-      const monacoEditor: any = (monacoModule as any).editor
-      // Provide a noop worker resolver to silence Monaco's worker warning (we run without workers)
-      if (typeof self !== 'undefined' && !(self as any).MonacoEnvironment) {
-        ;(self as any).MonacoEnvironment = {
-          getWorkerUrl: () =>
-            'data:text/javascript;charset=utf-8,' +
-            encodeURIComponent('self.onmessage = () => self.close();')
-        }
-      }
-      const Uri: any = (monacoModule as any).Uri
-      const modelUri = Uri.parse('file:///workout.yaml')
-      monacoModel = monacoEditor.createModel(value ?? '', 'yaml', modelUri)
-      monacoEditor.setModelLanguage(monacoModel, 'yaml')
+      const container = monacoContainer
+      const { editor: monacoEditor, applyEditorTheme } = await import('$lib/editor/monaco')
+      if (!container.isConnected || monacoContainer !== container) return
+      applyEditorTheme()
+      monacoModel = monacoEditor.createModel(value ?? '', 'yaml')
       const runValidation = () => {
         if (!monacoModel) return
         const issues: string[] = []
@@ -165,10 +173,10 @@
           const col = pos?.col ?? err?.column ?? 1
           issues.push(`Parse error (line ${line}, col ${col}): ${err?.message ?? 'Invalid YAML'}`)
         }
-        if (parsed && typeof validateSchema === 'function') {
-          const ok = validateSchema(parsed)
-          if (!ok && validateSchema.errors?.length) {
-            for (const err of validateSchema.errors) {
+        if (parsed) {
+          const ok = validateWorkout(parsed)
+          if (!ok && validateWorkout.errors?.length) {
+            for (const err of validateWorkout.errors) {
               issues.push(formatAjvError(err))
             }
           }
@@ -181,58 +189,30 @@
         const next = monacoModel.getValue()
         if (next === lastEmitted) return
         lastEmitted = next
-        emit('valueChange', next)
+        onValueChange?.(next)
         runValidation()
       })
       runValidation()
 
-      const prefersLight =
-        typeof document !== 'undefined' &&
-        document.documentElement.getAttribute('data-theme') === 'light'
-
-      monacoEditor.defineTheme('kb-theme', {
-        base: prefersLight ? 'vs' : 'vs-dark',
-        inherit: true,
-        rules: [],
-        colors: {
-          'editor.background': prefersLight ? '#f8fafc' : '#0d1628',
-          'editor.foreground': prefersLight ? '#0f172a' : '#e2e8f0',
-          'editorLineNumber.foreground': prefersLight ? '#94a3b8' : '#475569',
-          'editorCursor.foreground': prefersLight ? '#0f172a' : '#e2e8f0',
-          'editor.selectionBackground': prefersLight ? '#cbd5e1' : '#1f2937'
-        }
-      })
-
-	      editor = monacoEditor.create(monacoContainer!, {
-	        model: monacoModel,
-	        language: 'yaml',
-	        minimap: { enabled: false },
+      editor = monacoEditor.create(monacoContainer!, {
+        model: monacoModel,
+        language: 'yaml',
+        minimap: { enabled: false },
         fontSize: 14,
         lineNumbers: 'on',
         automaticLayout: true,
         scrollBeyondLastLine: false,
         renderWhitespace: 'selection',
-	        theme: 'kb-theme',
-	        quickSuggestions: true
-	      })
-
-	      syncVim()
-
-	      const d2 = editor.onDidChangeModelContent(() => {
-	        const next = monacoModel.getValue()
-	        if (next === lastEmitted) return
-	        lastEmitted = next
-        emit('valueChange', next)
-        runValidation()
+        theme: 'kb-theme',
+        quickSuggestions: true
       })
 
-      disposeFns = [
-        d1.dispose.bind(d1),
-        d2.dispose.bind(d2)
-      ].filter(Boolean)
-	      monacoReady = true
-	      monacoError = null
-	    } catch (error) {
+      syncVim()
+
+      disposeFns = [() => d1.dispose()]
+      monacoReady = true
+      monacoError = null
+    } catch (error) {
       const err: any = error
       console.warn('Failed to init Monaco YAML editor', err)
       monacoError = err?.message ?? 'Failed to load editor'
@@ -241,25 +221,28 @@
     }
   })
 
-	  $: if (monacoReady && monacoModel) {
-	    const current = monacoModel.getValue()
-	    if (value !== current) {
-	      monacoModel.setValue(value ?? '')
-	      lastEmitted = value ?? ''
-	    }
-	  }
+  $effect(() => {
+    if (monacoReady && monacoModel) {
+      const current = monacoModel.getValue()
+      if (value !== current) {
+        monacoModel.setValue(value ?? '')
+        lastEmitted = value ?? ''
+      }
+    }
+  })
 
-	  $: if (monacoReady) {
-	    vimEnabled && vimEnabled
-	    syncVim()
-	  }
-	</script>
+  $effect(() => {
+    if (monacoReady) {
+      syncVim()
+    }
+  })
+</script>
 
 <section class="config-editor">
   <div class="config-editor__header">
     <div class="config-editor__title">
       <h3>{title}</h3>
-      <button class="text-button text-button--info" type="button" on:click={() => emit('openHelp')}>
+      <button class="text-button text-button--info" type="button" onclick={() => onOpenHelp?.()}>
         Syntax help
       </button>
       {#if showNameInput}
@@ -269,7 +252,7 @@
             type="text"
             placeholder="e.g. Lower Body Burner"
             bind:value={saveName}
-            on:input={() => emit('saveNameChange', saveName)}
+            oninput={(event) => onSaveNameChange?.(event.currentTarget.value)}
           />
         </label>
       {/if}
@@ -279,7 +262,7 @@
         <button
           class="primary"
           type="button"
-          on:click={() => emit('save')}
+          onclick={() => onSave?.()}
           disabled={!!parseError || disableSave}
         >
           Save workout
@@ -287,7 +270,7 @@
         <button
           class="accent"
           type="button"
-          on:click={() => emit('apply')}
+          onclick={() => onApply?.()}
           disabled={!!parseError || !hasPendingChanges || disableApply}
         >
           Apply changes
@@ -295,7 +278,7 @@
         <button
           class="secondary"
           type="button"
-          on:click={() => emit('revert')}
+          onclick={() => onRevert?.()}
           disabled={!hasPendingChanges || disableRevert}
         >
           Revert edits
@@ -303,48 +286,48 @@
         <button
           class="ghost"
           type="button"
-          on:click={() => emit('reset')}
+          onclick={() => onReset?.()}
           disabled={!hasPendingChanges || disableReset}
         >
           Reset to default
         </button>
       </div>
       <div class="config-editor__buttons config-editor__buttons--secondary">
-        <button class="secondary" type="button" on:click={() => emit('triggerImport')}>
+        <button class="secondary" type="button" onclick={() => onTriggerImport?.()}>
           Import YAML
         </button>
-        <button class="ghost" type="button" on:click={() => emit('export')}>
+        <button class="ghost" type="button" onclick={() => onExport?.()}>
           Export YAML
         </button>
         <input
           class="file-input-hidden"
           type="file"
           accept=".yaml,.yml,text/yaml,text/plain"
-          on:change={(event) => emit('importChange', event)}
+          onchange={(event) => onImportChange?.(event)}
         />
       </div>
     {/if}
   </div>
-	  <div class="config-editor__body">
-	    <div class="monaco-shell" class:hidden={!monacoReady} bind:this={monacoContainer}></div>
-	    {#if !monacoReady}
+  <div class="config-editor__body">
+    <div class={['monaco-shell', { hidden: !monacoReady }]} bind:this={monacoContainer}></div>
+    {#if !monacoReady}
       <textarea
-        class:has-error={!!parseError}
+        class={{ 'has-error': !!parseError }}
         bind:value={value}
         rows="18"
         spellcheck="false"
-        on:input={() => emit('valueChange', value)}
+        oninput={(event) => onValueChange?.(event.currentTarget.value)}
       ></textarea>
       {#if monacoError}
         <p class="status status--warning">Editor fallback: {monacoError}</p>
       {/if}
-	    {/if}
-	    <div class="config-editor__status">
-	      <div class="vim-status" hidden={!vimEnabled} bind:this={vimStatusEl}></div>
-	      {#if parseError}
-	        <p class="status status--error">
-	          Parse error: {parseError.message}
-	        </p>
+    {/if}
+    <div class="config-editor__status">
+      <div class="vim-status" hidden={!vimEnabled} bind:this={vimStatusEl}></div>
+      {#if parseError}
+        <p class="status status--error">
+          Parse error: {parseError.message}
+        </p>
       {:else if schemaIssues.length}
         <div class="status status--pending">
           <p class="status">Validation issues:</p>
@@ -378,7 +361,7 @@
         </p>
         <div class="magic-share__row">
           <input class="magic-share__output" type="text" readonly value={shareMagicString} />
-          <button class="secondary" type="button" on:click={() => emit('copyShare')}>Copy</button>
+          <button class="secondary" type="button" onclick={() => onCopyShare?.()}>Copy</button>
         </div>
       </div>
     {/if}
@@ -391,7 +374,7 @@
     flex-direction: column;
     gap: 0.75rem;
     border: 1px solid var(--color-border, #1f2a40);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 0.75rem;
     background: color-mix(in srgb, var(--color-surface-1, #0d1628) 55%, transparent);
   }
@@ -426,7 +409,7 @@
   }
   textarea {
     border: 1px solid var(--color-border, #1f2a40);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.65rem 0.75rem;
     background: var(--color-surface-1, #0d1628);
     color: var(--color-text-primary, #e2e8f0);
@@ -437,7 +420,7 @@
   }
   .monaco-shell {
     border: 1px solid var(--color-border, #1f2a40);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     min-height: 420px;
     max-height: 760px;
     overflow: hidden;
@@ -484,7 +467,7 @@
     flex-direction: column;
     gap: 0.35rem;
     padding: 0.5rem 0.65rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px dashed var(--color-border, #1f2a40);
   }
   .magic-share__row {
@@ -495,7 +478,7 @@
   .magic-share__output {
     flex: 1;
     border: 1px solid var(--color-border, #1f2a40);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.45rem 0.6rem;
     background: var(--color-surface-1, #0d1628);
     color: var(--color-text-primary, #e2e8f0);
@@ -505,7 +488,7 @@
   }
   button {
     padding: 0.5rem 0.8rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border, #1f2a40);
     background: var(--color-surface-1, #0d1628);
     color: var(--color-text-primary, #e2e8f0);

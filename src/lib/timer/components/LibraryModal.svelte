@@ -1,19 +1,32 @@
 <script>
-  import { createEventDispatcher } from 'svelte'
   import { modal } from '$lib/actions/modal'
 
-  export let open = false
-  export let workouts = []
-  export let loading = false
-  export let error = ''
-  export let selectLabel = 'Load template'
-  let search = ''
-  $: filtered = workouts.filter(workout => `${workout.name} ${workout.description ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()))
+  /**
+   * @typedef {Object} Props
+   * @property {() => void} [onClose]
+   * @property {(value: { workout: any }) => void} [onSelect]
+   * @property {() => void} [onRetry]
+   * @property {boolean} [open]
+   * @property {any} [workouts]
+   * @property {boolean} [loading]
+   * @property {string} [error]
+   * @property {string} [selectLabel]
+   */
 
-  const dispatch = createEventDispatcher()
+  /** @type {Props} */
+  let {
+    onClose, onSelect, onRetry,
+    open = false,
+    workouts = [],
+    loading = false,
+    error = '',
+    selectLabel = 'Load template'
+  } = $props();
+  let search = $state('')
+  let filtered = $derived(workouts.filter(workout => `${workout.name} ${workout.description ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())))
 
   const close = () => {
-    dispatch('close')
+    onClose?.()
   }
 
   const handleBackdropClick = (event) => {
@@ -23,7 +36,7 @@
   }
 
   const selectWorkout = (workout) => {
-    dispatch('select', { workout })
+    onSelect?.({ workout })
   }
 
   const formatDuration = (seconds) => {
@@ -42,14 +55,14 @@
     aria-modal="true"
     aria-label="Workout library"
     tabindex="-1"
-    on:click={handleBackdropClick}
-    on:keydown={(event) => {
+    onclick={handleBackdropClick}
+    onkeydown={(event) => {
       if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault()
         close()
       }
     }}
-    use:modal={{ onClose: close }}
+    {@attach modal(() => ({ onClose: close }))}
   >
     <section class="modal" role="document">
       <header class="modal__header">
@@ -57,7 +70,7 @@
           <h2>Workout library</h2>
           <p>Choose a saved workout or a ready-to-use template.</p>
         </div>
-        <button type="button" class="modal__close" on:click={close} aria-label="Close">×</button>
+        <button type="button" class="modal__close" onclick={close} aria-label="Close">×</button>
       </header>
       <div class="modal__content">
         <input class="library-search" type="search" aria-label="Search workout library" placeholder="Search workouts…" bind:value={search} />
@@ -65,7 +78,7 @@
           <p role="status" class="library-empty">Loading your workouts…</p>
         {:else if error}
           <p role="alert">{error}</p>
-          <button type="button" on:click={() => dispatch('retry')}>Try again</button>
+          <button type="button" onclick={() => onRetry?.()}>Try again</button>
         {:else if filtered.length === 0}
           <p class="library-empty">{search ? 'No workouts match your search.' : 'No workouts available yet.'}</p>
         {:else}
@@ -86,7 +99,7 @@
                   {/if}
                 </div>
                 <div class="library-item__actions">
-                  <button type="button" on:click={() => selectWorkout(workout)}>
+                  <button type="button" onclick={() => selectWorkout(workout)}>
                     {selectLabel}
                   </button>
                 </div>
@@ -114,7 +127,7 @@
   .modal {
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     max-width: min(720px, 100%);
     max-height: min(90vh, 720px);
     width: 100%;
@@ -165,7 +178,7 @@
     padding: 0.7rem 0.85rem;
     background: var(--color-surface-1);
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     color: var(--color-text-primary);
     font: inherit;
     margin-bottom: 1rem;
@@ -192,7 +205,7 @@
     justify-content: space-between;
     gap: 1rem;
     padding: 1.1rem 1.25rem;
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     flex-wrap: wrap;
@@ -246,7 +259,7 @@
   .library-item__actions button {
     background: var(--color-accent);
     border: 1px solid var(--color-accent);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     color: var(--color-surface-deeper);
     font-weight: 600;
     padding: 0.55rem 1.1rem;

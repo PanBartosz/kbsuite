@@ -1,4 +1,5 @@
-import type { Keypoint, Pose } from '@tensorflow-models/pose-detection'
+import { indexKeypoints } from './signals'
+import type { Pose } from '@tensorflow-models/pose-detection'
 
 const CONNECTORS: Array<[string, string]> = [
   ['left_hip', 'left_knee'],
@@ -24,32 +25,40 @@ export interface DrawOptions {
 export const drawPose = (
   ctx: CanvasRenderingContext2D,
   pose: Pose,
-  { color = '#22d3ee', lowConfidenceColor = '#f97316', minScore = 0.3 }: DrawOptions = {}
+  { color = '#22d3ee', lowConfidenceColor = '#f97316', minScore = 0.3 }: DrawOptions = {},
+  named = indexKeypoints(pose)
 ) => {
   ctx.lineWidth = 4
-  const named: Record<string, Keypoint> = {}
-  for (const kp of pose.keypoints) {
-    if (kp.name) named[kp.name] = kp
+  // Submit one path per confidence group instead of painting every limb separately.
+  for (let pass = 0; pass <= 1; pass++) {
+    const visible = pass === 1
+    let hasLines = false
+    ctx.beginPath()
+    for (const [a, b] of CONNECTORS) {
+      const pa = named[a], pb = named[b]
+      if (!pa || !pb || ((pa.score ?? 0) > minScore && (pb.score ?? 0) > minScore) !== visible) continue
+      ctx.moveTo(pa.x, pa.y)
+      ctx.lineTo(pb.x, pb.y)
+      hasLines = true
+    }
+    if (hasLines) {
+      ctx.strokeStyle = visible ? color : lowConfidenceColor
+      ctx.stroke()
+    }
   }
-
-  CONNECTORS.forEach(([a, b]) => {
-    const pa = named[a]
-    const pb = named[b]
-    if (!pa || !pb) return
-    const visible = (pa.score ?? 0) > minScore && (pb.score ?? 0) > minScore
-    ctx.strokeStyle = visible ? color : lowConfidenceColor
+  for (let pass = 0; pass <= 1; pass++) {
+    const visible = pass === 1
+    let hasPoints = false
     ctx.beginPath()
-    ctx.moveTo(pa.x, pa.y)
-    ctx.lineTo(pb.x, pb.y)
-    ctx.stroke()
-  })
-
-  for (const kp of pose.keypoints) {
-    if (!kp.name) continue
-    const visible = (kp.score ?? 0) > minScore
-    ctx.fillStyle = visible ? color : lowConfidenceColor
-    ctx.beginPath()
-    ctx.arc(kp.x, kp.y, 5, 0, Math.PI * 2)
-    ctx.fill()
+    for (const kp of pose.keypoints) {
+      if (!kp.name || ((kp.score ?? 0) > minScore) !== visible) continue
+      ctx.moveTo(kp.x + 5, kp.y)
+      ctx.arc(kp.x, kp.y, 5, 0, Math.PI * 2)
+      hasPoints = true
+    }
+    if (hasPoints) {
+      ctx.fillStyle = visible ? color : lowConfidenceColor
+      ctx.fill()
+    }
   }
 }

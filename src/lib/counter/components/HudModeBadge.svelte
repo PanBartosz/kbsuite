@@ -1,18 +1,16 @@
 <script lang="ts">
   import { effectiveMode } from '$lib/counter/stores/session'
 
-  $: modeBadgeLabel =
-    $effectiveMode === 'disabled'
+  let modeBadgeLabel =
+    $derived($effectiveMode === 'disabled'
       ? 'Disabled'
       : $effectiveMode === 'lockout'
         ? 'Lockout mode'
-        : 'Swing mode'
+        : 'Swing mode')
 </script>
 
 <div
-  class="mode-badge"
-  class:lockout={$effectiveMode === 'lockout'}
-  class:disabled={$effectiveMode === 'disabled'}
+  class={['mode-badge', { lockout: $effectiveMode === 'lockout', disabled: $effectiveMode === 'disabled' }]}
   aria-label={`Counter mode: ${modeBadgeLabel}`}
 >
   <div class="mode-label">Mode</div>
@@ -28,7 +26,7 @@
       var(--hud-surface-bg, var(--color-surface-2))
     );
     color: var(--color-text-primary);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 0.4rem 0.9rem 0.55rem;
     min-width: 180px;
     text-align: center;

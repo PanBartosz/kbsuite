@@ -1,7 +1,12 @@
 <script lang="ts">
+  import type { PlanEdit, RoundEdit, SetEdit } from '$lib/timer/lib/editorTypes'
+  import SessionBlocks from '$lib/stats/SessionBlocks.svelte'
   import ActionMenu from '$lib/components/ActionMenu.svelte'
   import { onMount } from 'svelte'
+  import { replaceState } from '$app/navigation'
   import YAML from 'yaml'
+  import { tryParsePlan } from '$lib/timer/lib/workoutPlan'
+  import { toSeconds as coerceSeconds, repeatCount as coerceRepetitions } from '$lib/timer/lib/timeline'
   import defaultPlanSource from '$lib/timer/config/default-plan.yaml?raw'
   import { buildTimeline } from '$lib/timer/lib/timeline.js'
   import { computePlanTotals as computeTotals } from '$lib/timer/lib/planTotals'
@@ -10,92 +15,90 @@
   import TimelineView from '$lib/timer/components/shared/TimelineView.svelte'
   import RoundsSetsView from '$lib/timer/components/shared/RoundsSetsView.svelte'
   import { defaultAiSystemPrompt } from '$lib/ai/prompts'
-  import { loadInvites, loadPendingCount, shares } from '$lib/stores/shares'
+  import { loadPendingCount, shares } from '$lib/stores/shares'
   import { pushToast } from '$lib/stores/toasts'
   import { modal } from '$lib/actions/modal'
-  import { browser } from '$app/environment'
+  import { browser } from '$app/env'
 
   type Planned = {
     id: string
     planned_for: number
     title: string
     yaml_source: string
+    plan_json?: { wod?: { version?: number } }
     notes?: string
     tags?: string[]
   }
 
   type WorkoutTemplate = { id: string; name: string; description?: string; yaml_source?: string }
 
-  let plans: Planned[] = []
-  let loading = false
-  let error = ''
-  let selectedDateKey = ''
-  let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime()
-  let editOpen = false
-  let advancedOpen = false
-  let editSaving = false
-  let editError = ''
-  let workoutChosen = false
-  let editId: string | null = null
-  let editTitle = ''
-  let editDate = new Date().toISOString().slice(0, 10)
-  let editYaml = defaultPlanSource
-  let editNotes = ''
-  let editTags: string[] = []
-  let newTag = ''
-  let libraryWorkouts: WorkoutTemplate[] = []
-  let libraryModalOpen = false
-  let libraryLoading = false
-  let libraryError = ''
-  let todayPlan: Planned | null = null
-  let previewResult: { plan: any | null; error: Error | null } = { plan: null, error: null }
-  let previewTotals: { work: number; rest: number; total: number } | null = null
-  let showYamlHelp = false
-  let duplicateOpen = false
+  let plans: Planned[] = $state.raw([])
+  let loading = $state(false)
+  let error = $state('')
+  let selectedDateKey = $state('')
+  let calendarMonth = $state(new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime())
+  let editOpen = $state(false)
+  let advancedOpen = $state(false)
+  let editSaving = $state(false)
+  let editError = $state('')
+  let workoutChosen = $state(false)
+  let editId: string | null = $state(null)
+  let editTitle = $state('')
+  let editDate = $state('')
+  let editYaml = $state(defaultPlanSource)
+  let editNotes = $state('')
+  let editTags: string[] = $state([])
+  let newTag = $state('')
+  let libraryWorkouts: WorkoutTemplate[] = $state([])
+  let libraryModalOpen = $state(false)
+  let libraryLoading = $state(false)
+  let libraryError = $state('')
+  let todayPlan: Planned | null = $state(null)
+  let showYamlHelp = $state(false)
+  let duplicateOpen = $state(false)
   let duplicateSource: Planned | null = null
-  let duplicateDate = ''
-  let duplicateCopyMeta = true
-  let mobileWeekStart = Date.now()
-  let planEditorOpen = false
-  let dayDetailEl: HTMLElement | null = null
-  let lastScrolledDay: string | null = null
-  let hoverPlan: Planned | null = null
-  let hoverSummary: PlannedSummaryBlock[] = []
-  let hoverTotals: { work: number; rest: number; total: number } | null = null
-  let hoverAlignX: 'left' | 'right' = 'right'
-  let hoverAlignY: 'above' | 'below' = 'below'
-  let hoverLeft = 8
-  let hoverTop = 8
-  let calendarShellEl: HTMLElement | null = null
-  let roundEditorOpen = false
-  let roundEditorData: any = null
-  let roundEditorIndex: number | null = null
-  let setEditorOpen = false
-  let setEditorRoundIndex: number | null = null
-  let setEditorSetIndex: number | null = null
-  let setEditorData: any = null
-  let aiPrompt = ''
-  let aiStatus = ''
-  let aiError = ''
-  let isGenerating = false
-  let aiEditInstructions = ''
-  let aiEditStatus = ''
-  let aiEditError = ''
-  let isAiEditing = false
+  let duplicateDate = $state('')
+  let duplicateCopyMeta = $state(true)
+  let mobileWeekStart = $state(Date.now())
+  let planEditorOpen = $state(false)
+  let dayDetailEl: HTMLElement | null = $state(null)
+  let lastScrolledDay: string | null = $state(null)
+  let hoverPlan: Planned | null = $state(null)
+  let hoverSummary: PlannedSummaryBlock[] = $state([])
+  let hoverTotals: { work: number; rest: number; total: number } | null = $state(null)
+  let hoverAlignX: 'left' | 'right' = $state('right')
+  let hoverAlignY: 'above' | 'below' = $state('below')
+  let hoverLeft = $state(8)
+  let hoverTop = $state(8)
+  let calendarShellEl: HTMLElement | null = $state(null)
+  let roundEditorOpen = $state(false)
+  let roundEditorData: any = $state(null)
+  let roundEditorIndex: number | null = $state(null)
+  let setEditorOpen = $state(false)
+  let setEditorRoundIndex: number | null = $state(null)
+  let setEditorSetIndex: number | null = $state(null)
+  let setEditorData: any = $state(null)
+  let aiPrompt = $state('')
+  let aiStatus = $state('')
+  let aiError = $state('')
+  let isGenerating = $state(false)
+  let aiEditInstructions = $state('')
+  let aiEditStatus = $state('')
+  let aiEditError = $state('')
+  let isAiEditing = $state(false)
   const OPENAI_CHAT_MODEL = 'gpt-4o-mini'
-  let openAiKey = ''
-  $: openAiKey = $settings.openAiKey ?? ''
+  let openAiKey = $derived($settings.openAiKey ?? '')
   const systemPrompt = defaultAiSystemPrompt
-  let shareModalOpen = false
-  let shareTarget: Planned | null = null
-  let shareDefaultDate = ''
-  let inviteDates: Record<string, string> = {}
-  let inviteStatus: Record<string, string> = {}
-  let inviteError: Record<string, string> = {}
-  let confirmDeleteId: string | null = null
-  let confirmDeletePlan: Planned | null = null
-  let deleteStatus = ''
-  let deleteError = ''
+  let shareModalOpen = $state(false)
+  let shareTarget: Planned | null = $state(null)
+  let shareDefaultDate = $state('')
+  let inviteDates: Record<string, string> = $state({})
+  let inviteStatus: Record<string, string> = $state({})
+  let inviteError: Record<string, string> = $state({})
+  let confirmDeleteId: string | null = $state(null)
+  let confirmDeletePlan: Planned | null = $derived(confirmDeleteId ? plans.find((p) => p.id === confirmDeleteId) ?? null : null)
+  let deleteStatus = $state('')
+  let deleteError = $state('')
 
   const dayKey = (ts: number) => {
     const d = new Date(ts)
@@ -216,7 +219,7 @@
 
   const openShare = (plan: Planned) => {
     shareTarget = plan
-    shareDefaultDate = new Date(plan.planned_for).toISOString().slice(0, 10)
+    shareDefaultDate = dayKey(plan.planned_for)
     shareModalOpen = true
   }
 
@@ -302,7 +305,7 @@
 
   const handleDuplicateSave = async () => {
     if (!duplicateSource) return
-    const plannedFor = Date.parse(duplicateDate)
+    const plannedFor = new Date(duplicateDate + 'T12:00:00').getTime()
     if (!plannedFor) {
       error = 'Invalid date'
       return
@@ -373,8 +376,8 @@
     const invite = inviteForId(id)
     if (!invite) return
     const dateStr =
-      inviteDates[id] || (invite.planned_for ? new Date(invite.planned_for).toISOString().slice(0, 10) : '')
-    const plannedFor = dateStr ? Date.parse(dateStr) : null
+      inviteDates[id] || (invite.planned_for ? dayKey(invite.planned_for) : '')
+    const plannedFor = dateStr ? new Date(dateStr + 'T12:00:00').getTime() : null
     if (!plannedFor) {
       inviteError = { ...inviteError, [id]: 'Select a valid date.' }
       return
@@ -390,7 +393,6 @@
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data?.error ?? 'Failed to accept')
       await loadPendingCount()
-      await loadInvites('incoming', 'pending')
       await loadPlans()
       inviteStatus = { ...inviteStatus, [id]: 'Added to planner.' }
       pushToast('Invite added to planner.', 'success')
@@ -416,7 +418,6 @@
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data?.error ?? 'Failed to reject')
       await loadPendingCount()
-      await loadInvites('incoming', 'pending')
       inviteStatus = { ...inviteStatus, [id]: 'Rejected.' }
       pushToast('Invite rejected.', 'success')
       setTimeout(() => {
@@ -442,15 +443,10 @@
 
   const openSettings = () => openSettingsModal()
 
-  const coerceSeconds = (value: any) => {
-    const numeric = Number(value)
-    return Number.isFinite(numeric) && numeric >= 0 ? numeric : 0
-  }
-
   const updatePlanSource = (mutate: (plan: any) => void) => {
     const parsed = tryParsePlan(editYaml)
     if (parsed.error || !parsed.plan) return
-    const nextPlan = JSON.parse(JSON.stringify(parsed.plan))
+    const nextPlan = parsed.raw
     mutate(nextPlan)
     editYaml = YAML.stringify(nextPlan)
   }
@@ -464,14 +460,13 @@
   }
 
   const defaultInviteDate = (invite: any) =>
-    invite?.planned_for ? new Date(invite.planned_for).toISOString().slice(0, 10) : ''
+    invite?.planned_for ? dayKey(invite.planned_for) : ''
 
   const closePlanEditor = () => {
     planEditorOpen = false
   }
 
-  const handlePlanSave = (event: CustomEvent) => {
-    const values = (event?.detail as any)?.values ?? {}
+  const handlePlanSave = ({ values }: PlanEdit) => {
     updatePlanSource((plan) => {
       const nextTitle = values.title?.trim()
       plan.title = nextTitle || plan.title || 'Planned session'
@@ -504,14 +499,13 @@
     roundEditorIndex = null
   }
 
-  const handleRoundSave = (event: CustomEvent) => {
-    const detail = (event?.detail as any) ?? {}
+  const handleRoundSave = (detail: RoundEdit) => {
     const roundIndex = Number(detail.roundIndex ?? roundEditorIndex)
     if (!Number.isInteger(roundIndex) || roundIndex < 0) {
       closeRoundEditor()
       return
     }
-    const values = detail.values ?? {}
+    const { values } = detail
     updatePlanSource((plan) => {
       if (!Array.isArray(plan.rounds) || !plan.rounds[roundIndex]) return
       const target = plan.rounds[roundIndex]
@@ -548,15 +542,14 @@
     setEditorData = null
   }
 
-  const handleSetSave = (event: CustomEvent) => {
-    const detail = (event?.detail as any) ?? {}
+  const handleSetSave = (detail: SetEdit) => {
     const roundIndex = Number(detail.roundIndex ?? setEditorRoundIndex)
     const setIndex = Number(detail.setIndex ?? setEditorSetIndex)
     if (!Number.isInteger(roundIndex) || roundIndex < 0 || !Number.isInteger(setIndex) || setIndex < 0) {
       closeSetEditor()
       return
     }
-    const values = detail.values ?? {}
+    const { values } = detail
     updatePlanSource((plan) => {
       if (!Array.isArray(plan.rounds) || !plan.rounds[roundIndex]) return
       const round = plan.rounds[roundIndex]
@@ -568,7 +561,7 @@
       target.transitionSeconds = coerceSeconds(values.transitionSeconds ?? target.transitionSeconds)
       target.repetitions = coerceRepetitions(values.repetitions ?? target.repetitions)
       const rpm = values.targetRpm
-      if (rpm === null || rpm === undefined || rpm === '') {
+      if (rpm === null || rpm === undefined) {
         delete target.targetRpm
       } else {
         target.targetRpm = Math.max(Number(rpm) || 0, 0)
@@ -576,25 +569,6 @@
     })
     closeSetEditor()
   }
-
-  const coerceRepetitions = (value: any) => {
-    const numeric = Number(value)
-    if (!Number.isFinite(numeric) || numeric <= 0) return 1
-    return Math.max(1, Math.round(numeric))
-  }
-
-  const normalizeRepCounterMode = (value: any) => {
-    if (typeof value !== 'string') return 'disabled'
-    const normalized = value.trim().toLowerCase()
-    if (normalized === 'swing' || normalized === 'lockout') return normalized
-    if (normalized === 'disabled') return 'disabled'
-    return 'disabled'
-  }
-
-  const normalizeRepCounterScope = (value: any) => (value === 'all' ? 'all' : 'work')
-
-  const normalizeBoolean = (value: any, defaultValue: boolean) =>
-    value === true ? true : value === false ? false : defaultValue
 
   const formatDuration = (seconds?: number | null) => {
     const safe = Number(seconds)
@@ -605,98 +579,6 @@
     if (secs === 0) return `${mins}m`
     return `${mins}m ${secs}s`
   }
-
-  const normalizePlan = (candidate: any) => {
-    if (!candidate || typeof candidate !== 'object') {
-      throw new Error('Plan must be a YAML mapping/object')
-    }
-    if (!Array.isArray(candidate.rounds) || candidate.rounds.length === 0) {
-      throw new Error('Plan must include at least one round')
-    }
-    const preStartSeconds = coerceSeconds(candidate.preStartSeconds)
-    const preStartLabel =
-      typeof candidate.preStartLabel === 'string' && candidate.preStartLabel.trim().length > 0
-        ? candidate.preStartLabel.trim()
-        : 'Prepare'
-    const description =
-      typeof candidate.description === 'string' ? candidate.description.trim() : ''
-    const defaultRepCounterMode = normalizeRepCounterMode(candidate.defaultRepCounterMode)
-    const enableRepCounter = normalizeRepCounterScope(candidate.enableRepCounter)
-    const enableModeChanging = normalizeBoolean(candidate.enableModeChanging, true)
-
-    const rounds = candidate.rounds.map((round: any, roundIndex: number) => {
-      if (!round || typeof round !== 'object') {
-        throw new Error(`Round ${roundIndex + 1} must be an object`)
-      }
-      if (!Array.isArray(round.sets) || round.sets.length === 0) {
-        throw new Error(
-          `Round "${round.label ?? `#${roundIndex + 1}`}" requires a sets array`
-        )
-      }
-
-      const roundId = round.id ?? `round-${roundIndex + 1}`
-      const transitionAfterSecondsRaw = round.transitionAfterSeconds
-      const transitionAfterSeconds =
-        transitionAfterSecondsRaw === undefined ||
-        transitionAfterSecondsRaw === null ||
-        transitionAfterSecondsRaw === ''
-          ? undefined
-          : coerceSeconds(transitionAfterSecondsRaw)
-
-      return {
-        id: roundId,
-        label: typeof round.label === 'string' ? round.label : `Round ${roundIndex + 1}`,
-        repetitions: coerceRepetitions(round.repetitions ?? 1),
-        restAfterSeconds: coerceSeconds(round.restAfterSeconds ?? 0),
-        ...(transitionAfterSeconds !== undefined ? { transitionAfterSeconds } : {}),
-        sets: round.sets.map((set: any, setIndex: number) => {
-          if (!set || typeof set !== 'object') {
-            throw new Error(`Set ${setIndex + 1} in round ${roundIndex + 1} must be an object`)
-          }
-          const workSeconds = coerceSeconds(set.workSeconds ?? set.work)
-          const restSeconds = coerceSeconds(set.restSeconds ?? set.rest ?? 0)
-          const repetitions = coerceRepetitions(set.repetitions ?? 1)
-          const transitionSeconds = coerceSeconds(set.transitionSeconds ?? set.transition ?? 0)
-          return {
-            id: set.id ?? `set-${setIndex + 1}`,
-            label: typeof set.label === 'string' ? set.label : `Set ${setIndex + 1}`,
-            workSeconds,
-            restSeconds,
-            repetitions,
-            transitionSeconds,
-            targetRpm: Number.isFinite(Number(set.targetRpm)) ? Number(set.targetRpm) : null,
-            announcements: Array.isArray(set.announcements) ? set.announcements : [],
-            restAnnouncements: Array.isArray(set.restAnnouncements) ? set.restAnnouncements : [],
-            repCounterMode: normalizeRepCounterMode(set.repCounterMode ?? defaultRepCounterMode),
-            enableModeChanging: normalizeBoolean(set.enableModeChanging, enableModeChanging)
-          }
-        })
-      }
-    })
-
-    return {
-      ...candidate,
-      preStartSeconds,
-      preStartLabel,
-      description,
-      rounds,
-      defaultRepCounterMode,
-      enableRepCounter,
-      enableModeChanging
-    }
-  }
-
-  const tryParsePlan = (source: string) => {
-    if (!source) return { plan: null, error: new Error('Empty source') }
-    try {
-      const raw = YAML.parse(source)
-      const plan = normalizePlan(raw)
-      return { plan, error: null }
-    } catch (err) {
-      return { plan: null, error: err as Error }
-    }
-  }
-
 
   const extractYaml = (content: string) => {
     if (!content) return ''
@@ -715,37 +597,24 @@
     previewTotals = computeTotals(result.plan)
   }
 
-  $: previewResult = tryParsePlan(editYaml)
-  $: previewTotals = previewResult.plan ? computeTotals(previewResult.plan) : null
-  $: timelinePreview = previewResult.plan ? buildTimeline(previewResult.plan) : []
+  let previewResult: { plan: any | null; error: Error | null } = $derived(tryParsePlan(editYaml))
+  let previewTotals: { work: number; rest: number; total: number } | null = $derived(previewResult.plan ? computeTotals(previewResult.plan) : null)
+  let timelinePreview = $derived(previewResult.plan ? buildTimeline(previewResult.plan) : [])
 
-  const timelineForYaml = (yaml?: string | null) => {
-    if (!yaml) return []
-    try {
-      const parsed = normalizePlan(YAML.parse(yaml))
-      return buildTimeline(parsed)
-    } catch {
-      return []
-    }
+  const summarizeYaml = (yaml: string) => {
+    const { plan } = tryParsePlan(yaml)
+    if (!plan) return null
+    const totals = computeTotals(plan)
+    return { totals, blocks: totals.total ? buildPlannedSummary(plan) : [] }
   }
-
-  const planFromYaml = (yaml?: string | null) => {
+  const summaries = new Map<string, ReturnType<typeof summarizeYaml>>()
+  const summaryFor = (yaml?: string | null) => {
     if (!yaml) return null
-    try {
-      return normalizePlan(YAML.parse(yaml))
-    } catch {
-      return null
+    if (!summaries.has(yaml)) {
+      if (summaries.size >= 64) summaries.delete(summaries.keys().next().value!)
+      summaries.set(yaml, summarizeYaml(yaml))
     }
-  }
-
-  const totalsForYaml = (yaml?: string | null) => {
-    if (!yaml) return null
-    try {
-      const plan = normalizePlan(YAML.parse(yaml))
-      return computeTotals(plan)
-    } catch {
-      return null
-    }
+    return summaries.get(yaml)
   }
 
   const generateWorkoutFromAi = async () => {
@@ -876,20 +745,28 @@
     }
   }
 
-  const dayPlans = (key: string) => plans.filter((p) => dayKey(p.planned_for) === key)
-  $: monthItems = plans.filter((p) => {
-    const d = new Date(p.planned_for)
-    const m = new Date(calendarMonth)
-    return d.getFullYear() === m.getFullYear() && d.getMonth() === m.getMonth()
+  const groupByDay = (items: Planned[]) => {
+    const days = new Map<string, Planned[]>()
+    for (const item of items) {
+      const key = dayKey(item.planned_for)
+      const list = days.get(key)
+      if (list) list.push(item)
+      else days.set(key, [item])
+    }
+    return days
+  }
+  let plansByDay = $derived(groupByDay(plans))
+  let selectedDayPlans = $derived(plansByDay.get(selectedDateKey ?? '') ?? [])
+  const todayKey = dayKey(Date.now())
+  $effect(() => {
+    mobileWeekStart = selectedDateKey ? startOfWeek(new Date(`${selectedDateKey}T12:00:00`).getTime()) : mobileWeekStart
   })
-  $: selectedDayPlans = selectedDateKey ? plans.filter((p) => dayKey(p.planned_for) === selectedDateKey) : []
-  $: mobileWeekStart = selectedDateKey ? startOfWeek(new Date(`${selectedDateKey}T12:00:00`).getTime()) : mobileWeekStart
-  $: mobileWeekDays = Array.from({ length: 7 }, (_, i) => {
+  let mobileWeekDays = $derived(Array.from({ length: 7 }, (_, i) => {
     const d = new Date(mobileWeekStart)
     d.setDate(d.getDate() + i)
     const ts = d.getTime()
     return { key: dayKey(ts), label: d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' }) }
-  })
+  }))
 
   const openTimer = (plan: Planned, mode: 'timer' | 'big') => {
     const id = plan.id
@@ -898,17 +775,19 @@
     window.location.href = `${base}?planned=${encodeURIComponent(id)}`
   }
 
-  $: if ($shares?.pending?.length) {
-    const next = { ...inviteDates }
-    let changed = false
-    for (const inv of $shares.pending) {
-      if (!next[inv.id]) {
-        next[inv.id] = defaultInviteDate(inv)
-        changed = true
+  $effect(() => {
+    if ($shares?.pending?.length) {
+      const next = { ...inviteDates }
+      let changed = false
+      for (const inv of $shares.pending) {
+        if (!next[inv.id]) {
+          next[inv.id] = defaultInviteDate(inv)
+          changed = true
+        }
       }
+      if (changed) inviteDates = next
     }
-    if (changed) inviteDates = next
-  }
+  })
 
   const shiftWeek = (delta: number) => {
     const next = new Date(mobileWeekStart)
@@ -920,22 +799,47 @@
   }
 
   onMount(() => {
-    loadPlans()
-    selectedDateKey = dayKey(Date.now())
+    const params = new URLSearchParams(location.search)
+    const requested = params.get('day')
+    const shareId = params.get('share')
+    const stamp = requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) ? Date.parse(requested + 'T12:00:00') : NaN
+    const selected = Number.isFinite(stamp) && dayKey(stamp) === requested ? new Date(stamp) : new Date()
+    calendarMonth = new Date(selected.getFullYear(), selected.getMonth(), 1).getTime()
+    selectedDateKey = dayKey(selected.getTime())
     lastScrolledDay = selectedDateKey
-    mobileWeekStart = startOfWeek(Date.now())
+    mobileWeekStart = startOfWeek(selected.getTime())
+    let active = true
+    void loadPlans().then(async () => {
+      if (!shareId || !active) return
+      try {
+        let plan = plans.find(item => item.id === shareId)
+        if (!plan) {
+          const res = await fetch('/api/planned-workouts/' + encodeURIComponent(shareId))
+          if (res.ok) plan = (await res.json()).item
+        }
+        if (!active) return
+        if (!plan) throw new Error()
+        selectedDateKey = dayKey(plan.planned_for)
+        const date = new Date(plan.planned_for)
+        calendarMonth = new Date(date.getFullYear(),date.getMonth(),1).getTime()
+        replaceState('/plan?day=' + selectedDateKey,{})
+        openShare(plan)
+      } catch {
+        if (active) pushToast('This plan is unavailable in the current account.', 'error')
+      }
+    })
     loadPendingCount()
-    loadInvites('incoming', 'pending')
+    return () => { active = false }
   })
 
-  $: confirmDeletePlan = confirmDeleteId ? plans.find((p) => p.id === confirmDeleteId) ?? null : null
-
-  $: if (browser && selectedDateKey && dayDetailEl && selectedDateKey !== lastScrolledDay && window.innerWidth < 760) {
-    lastScrolledDay = selectedDateKey
-    requestAnimationFrame(() =>
-      dayDetailEl?.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' })
-    )
-  }
+  $effect(() => {
+    if (browser && selectedDateKey && dayDetailEl && selectedDateKey !== lastScrolledDay && window.innerWidth < 760) {
+      lastScrolledDay = selectedDateKey
+      requestAnimationFrame(() =>
+        dayDetailEl?.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' })
+      )
+    }
+  })
 
   const setHoverPlan = (
     plan: Planned | null,
@@ -980,16 +884,17 @@
       hoverTop = Math.min(Math.max(desiredTop, gutter), maxTop)
     }
     hoverPlan = plan
-    const parsed = planFromYaml(plan.yaml_source)
-    hoverTotals = parsed ? computeTotals(parsed) : totalsForYaml(plan.yaml_source)
-    hoverSummary = parsed ? buildPlannedSummary(parsed) : []
+    const summary = summaryFor(plan.yaml_source)
+    hoverTotals = summary?.totals ?? null
+    hoverSummary = summary?.blocks ?? []
   }
 
 </script>
 
 <div class="planner-page">
   <header class="route-heading">
-    <div><p class="eyebrow">Your schedule</p><h1>Planner</h1><p class="route-description">Make time for your next session.</p></div>
+    <h1>Planner</h1>
+    <a class="wod-entry" href={'/wod?day=' + (selectedDateKey || todayKey)}><i class="ri-equalizer-line" aria-hidden="true"></i>Build WOD</a>
   </header>
 
   {#if loading}
@@ -997,11 +902,11 @@
   {:else if error}
     <p class="error">{error}</p>
   {:else}
-    <section class="today-block">
+    <section class={['today-block', { 'no-plan': !todayPlan }]}>
       <div class="today-head">
         <div>
           <p class="eyebrow">Today</p>
-          <h3>{new Date().toDateString()}</h3>
+          <h3>{new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}</h3>
         </div>
       </div>
       {#if todayPlan}
@@ -1018,13 +923,16 @@
             {#if todayPlan.notes}<p class="muted small">{todayPlan.notes}</p>{/if}
           </div>
           <div class="today-actions">
-            <button class="primary" on:click={() => openTimer(todayPlan!, 'timer')}>Start workout</button>
-            <button class="ghost" on:click={() => openTimer(todayPlan!, 'big')}>Big Picture</button>
-            <button class="ghost" on:click={() => openEdit(todayPlan!)}>Edit</button>
+            <button class="primary" onclick={() => openTimer(todayPlan!, 'timer')}><i class="ri-play-fill" aria-hidden="true"></i> Start workout</button>
+            <button class="ghost" onclick={() => openTimer(todayPlan!, 'big')}>Big Picture</button>
+            <button class="ghost" onclick={() => openEdit(todayPlan!)}>Edit</button>
             <ActionMenu context={todayPlan.title || 'Planned workout'}>
-              <button type="button" on:click={() => openShare(todayPlan!)}>Share</button>
-              <button type="button" on:click={() => openDuplicate(todayPlan!)}>Duplicate</button>
-              <button class="danger" type="button" on:click={() => requestDeletePlan(todayPlan!.id)}>Delete</button>
+              {#if todayPlan.plan_json?.wod}
+                <a href={'/wod?planned=' + encodeURIComponent(todayPlan.id)}>Adapt WOD</a>
+              {/if}
+              <button type="button" onclick={() => openShare(todayPlan!)}>Share</button>
+              <button type="button" onclick={() => openDuplicate(todayPlan!)}>Duplicate</button>
+              <button class="danger" type="button" onclick={() => requestDeletePlan(todayPlan!.id)}>Delete</button>
             </ActionMenu>
           </div>
         </div>
@@ -1033,28 +941,27 @@
       {/if}
     </section>
 
-    <section class="calendar-shell" bind:this={calendarShellEl} role="presentation" on:mouseleave={() => setHoverPlan(null)}>
+    <section class="calendar-shell" bind:this={calendarShellEl} role="presentation" onmouseleave={() => setHoverPlan(null)}>
       <div class="week-head mobile-only">
         <div class="month-nav">
-          <button class="ghost" on:click={() => shiftWeek(-1)}>←</button>
+          <button class="ghost" aria-label="Previous week" onclick={() => shiftWeek(-1)}>←</button>
           <strong>{weekLabel(mobileWeekStart)}</strong>
-          <button class="ghost" on:click={() => shiftWeek(1)}>→</button>
+          <button class="ghost" aria-label="Next week" onclick={() => shiftWeek(1)}>→</button>
         </div>
         <div class="inline-actions">
-          <button class="primary" on:click={() => openNew(selectedDateKey || dayKey(mobileWeekStart))}>
+          <button class="primary" onclick={() => openNew(selectedDateKey || dayKey(mobileWeekStart))}>
             Add workout
           </button>
         </div>
       </div>
       <div class="week-list mobile-only">
         {#each mobileWeekDays as dayInfo}
-          {@const itemsForDay = dayPlans(dayInfo.key)}
+          {const itemsForDay = $derived(plansByDay.get(dayInfo.key) ?? [])}
           <button
             type="button"
-            class="week-row"
-            class:active={selectedDateKey === dayInfo.key}
-            on:click={() => (selectedDateKey = dayInfo.key)}
-            on:mouseenter={() => setHoverPlan(itemsForDay[0] ?? null)}
+            class={['week-row', { active: selectedDateKey === dayInfo.key }]}
+            onclick={() => (selectedDateKey = dayInfo.key)}
+            onmouseenter={() => setHoverPlan(itemsForDay[0] ?? null)}
           >
             <div class="week-row__label">
               <span class="week-row__day">{dayInfo.label}</span>
@@ -1080,14 +987,14 @@
 
       <div class="calendar-head">
         <div class="month-nav">
-          <button class="ghost" on:click={() => moveMonth(-1)}>←</button>
+          <button class="ghost" onclick={() => moveMonth(-1)}>←</button>
           <strong>{monthLabel(calendarMonth)}</strong>
-          <button class="ghost" on:click={() => moveMonth(1)}>→</button>
+          <button class="ghost" onclick={() => moveMonth(1)}>→</button>
         </div>
         <div class="inline-actions">
           <button
             class="primary"
-            on:click={() => openNew(selectedDateKey || dayKey(calendarMonth))}
+            onclick={() => openNew(selectedDateKey || dayKey(calendarMonth))}
           >
             Add workout
           </button>
@@ -1105,15 +1012,15 @@
           <div class="day empty"></div>
         {/each}
         {#each Array(daysInMonth(calendarMonth)).fill(0).map((_, i) => i + 1) as day}
-          {@const key = dayKey(new Date(new Date(calendarMonth).getFullYear(), new Date(calendarMonth).getMonth(), day).getTime())}
-          {@const itemsForDay = dayPlans(key)}
-          {@const colIndex = (startOfMonthWeekday(calendarMonth) + day - 1) % 7}
+          {const key = $derived(dayKey(new Date(new Date(calendarMonth).getFullYear(), new Date(calendarMonth).getMonth(), day).getTime()))}
+          {const itemsForDay = $derived(plansByDay.get(key) ?? [])}
+          {const colIndex = $derived((startOfMonthWeekday(calendarMonth) + day - 1) % 7)}
           <button
             type="button"
-            class="day"
-            class:active={selectedDateKey === key}
-            on:click={() => (selectedDateKey = key)}
-            on:mouseenter={(event) =>
+            class={['day', { active: selectedDateKey === key }]}
+            aria-current={key === todayKey ? "date" : undefined}
+            onclick={() => (selectedDateKey = key)}
+            onmouseenter={(event) =>
               setHoverPlan(itemsForDay[0] ?? null, colIndex >= 4 ? 'right' : 'left', event.currentTarget as HTMLElement)
             }
             aria-pressed={selectedDateKey === key}
@@ -1127,11 +1034,11 @@
             {#if itemsForDay.length}
               <div class="day-list">
                 {#each itemsForDay as it}
-                  {@const hrTag = it.tags?.includes('hr') || false}
+                  {const hrTag = $derived(it.tags?.includes('hr') || false)}
                   <div
                     class="day-row"
                     title={`${it.title || 'Workout'}`}
-                    on:mouseenter={(event) =>
+                    onmouseenter={(event) =>
                       setHoverPlan(it, colIndex >= 4 ? 'right' : 'left', event.currentTarget as HTMLElement)
                     }
                     role="presentation"
@@ -1149,15 +1056,13 @@
             {/if}
           </button>
         {/each}
+        {#each Array((7 - (startOfMonthWeekday(calendarMonth) + daysInMonth(calendarMonth)) % 7) % 7) as _}
+          <div class="day empty"></div>
+        {/each}
       </div>
       {#if hoverPlan}
         <div
-          class="hover-card"
-          class:visible={!!hoverPlan}
-          class:left={hoverAlignX === 'left'}
-          class:right={hoverAlignX === 'right'}
-          class:above={hoverAlignY === 'above'}
-          class:below={hoverAlignY === 'below'}
+          class={['hover-card', { visible: !!hoverPlan, left: hoverAlignX === 'left', right: hoverAlignX === 'right', above: hoverAlignY === 'above', below: hoverAlignY === 'below' }]}
           style={`left:${hoverLeft}px; top:${hoverTop}px;`}
         >
           <div class="hover-head">
@@ -1183,47 +1088,7 @@
             </div>
           </div>
           {#if hoverSummary.length}
-            <div class="compact-summary rich planner-summary hover-summary">
-              {#each hoverSummary as block}
-                <div class="summary-block">
-                  <div class="summary-title">
-                    {#if block.count && block.count > 1}
-                      <span class="chip-pill pill-count">{block.count} ×</span>
-                    {/if}
-                    {block.title}
-                  </div>
-                  {#if block.items?.length}
-                    <div class="summary-items">
-                      {#each block.items as it}
-                        <span class="summary-chip fancy">
-                          {#if it.label}<span class="chip-label">{it.label}</span>{/if}
-                          {#if it.count && it.count > 1}
-                            <span class="chip-pill pill-count">{it.count} ×</span>
-                          {/if}
-                          {#if it.work}
-                            <span class="chip-pill">
-                              <span>{it.work}</span>
-                            </span>
-                          {/if}
-                          {#if it.on || it.off}
-                            <span class="chip-pill pill-rest">
-                              {#if it.on}<span class="on">{it.on}</span>{/if}
-                              {#if it.off}
-                                <span class="divider">/</span>
-                                <span class="off">{it.off}</span>
-                              {/if}
-                            </span>
-                          {/if}
-                          {#if !it.label && !it.work && !it.on && !it.off}
-                            <span>{it.baseRaw}</span>
-                          {/if}
-                        </span>
-                      {/each}
-                    </div>
-                  {/if}
-                </div>
-              {/each}
-            </div>
+            <SessionBlocks blocks={hoverSummary} compact />
           {:else if hoverTotals}
             <p class="muted tiny">
               Total {formatDuration(hoverTotals.total)} · Work {formatDuration(hoverTotals.work)} · Rest {formatDuration(hoverTotals.rest)}
@@ -1264,8 +1129,8 @@
                       {/each}
                     </div>
                   {/if}
-                  {#if totalsForYaml(invite.yaml_source)}
-                    {@const totals = totalsForYaml(invite.yaml_source)!}
+                  {#if summaryFor(invite.yaml_source)?.totals}
+                    {const totals = $derived(summaryFor(invite.yaml_source)?.totals!)}
                     <p class="muted small">
                       Total {formatDuration(totals.total)} · Work {formatDuration(totals.work)} · Rest {formatDuration(totals.rest)}
                     </p>
@@ -1275,61 +1140,18 @@
                   <input
                     type="date"
                     value={inviteDates[invite.id] || defaultInviteDate(invite)}
-                    on:input={(e) => setInviteDate(invite.id, (e.target as HTMLInputElement).value)}
+                    oninput={(e) => setInviteDate(invite.id, (e.target as HTMLInputElement).value)}
                   />
-                  <button class="primary" on:click={() => acceptInvite(invite.id)}>
+                  <button class="primary" onclick={() => acceptInvite(invite.id)}>
                     Accept
                   </button>
-                  <button class="ghost danger" on:click={() => rejectInvite(invite.id)}>Reject</button>
+                  <button class="ghost danger" onclick={() => rejectInvite(invite.id)}>Reject</button>
                 </div>
               </div>
-              {#if timelineForYaml(invite.yaml_source).length}
-                {@const parsedPlan = planFromYaml(invite.yaml_source)}
-                {#if parsedPlan}
-                  {@const summaryBlocks = buildPlannedSummary(parsedPlan)}
-                  {#if summaryBlocks.length}
-                    <div class="compact-summary rich planner-summary">
-                      {#each summaryBlocks as block}
-                        <div class="summary-block">
-                          <div class="summary-title">
-                            {#if block.count && block.count > 1}
-                              <span class="chip-pill pill-count">{block.count} ×</span>
-                            {/if}
-                            {block.title}
-                          </div>
-                          {#if block.items?.length}
-                            <div class="summary-items">
-                              {#each block.items as it}
-                                <span class="summary-chip fancy">
-                                  {#if it.label}<span class="chip-label">{it.label}</span>{/if}
-                                  <span class="chip-pill pill-count">{it.count ?? 1} ×</span>
-                                  {#if it.work}
-                                    <span class="chip-pill">
-                                      <span>{it.work}</span>
-                                    </span>
-                                  {/if}
-                                  {#if it.on || it.off}
-                                    <span class="chip-pill pill-rest">
-                                      {#if it.on}<span class="on">{it.on}</span>{/if}
-                                      {#if it.off}
-                                        <span class="divider">/</span>
-                                        <span class="off">{it.off}</span>
-                                      {/if}
-                                    </span>
-                                  {/if}
-                                  {#if !it.label && !it.work && !it.on && !it.off}
-                                    <span>{it.baseRaw}</span>
-                                  {/if}
-                                </span>
-                              {/each}
-                            </div>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
+              {#if summaryFor(invite.yaml_source)?.blocks.length}
+                {const summaryBlocks = $derived(summaryFor(invite.yaml_source)!.blocks)}
+                <SessionBlocks blocks={summaryBlocks} showSingle />
                   {/if}
-                {/if}
-              {/if}
               {#if inviteStatus[invite.id]}
                 <p class="status">{inviteStatus[invite.id]}</p>
               {/if}
@@ -1347,7 +1169,10 @@
       <div class="day-head">
         <h3>{selectedDateKey ? new Date(`${selectedDateKey}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : 'Select a day'}</h3>
         {#if selectedDateKey}
-          <button class="ghost" on:click={() => openNew(selectedDateKey)}>Add workout</button>
+          <div class="actions">
+            <a class="wod-entry compact" href={'/wod?day=' + selectedDateKey} aria-label={'Build WOD for ' + selectedDateKey}>WOD</a>
+            <button class="ghost" onclick={() => openNew(selectedDateKey)}><i class="ri-add-line" aria-hidden="true"></i> Add workout</button>
+          </div>
         {/if}
       </div>
       {#if selectedDayPlans.length === 0}
@@ -1359,8 +1184,8 @@
               <div class="card-header">
                 <div>
                   <h4>{item.title || 'Workout'}</h4>
-                  {#if totalsForYaml(item.yaml_source)}
-                    {@const totals = totalsForYaml(item.yaml_source)!}
+                  {#if summaryFor(item.yaml_source)?.totals}
+                    {const totals = $derived(summaryFor(item.yaml_source)?.totals!)}
                     <p class="muted small">
                       Total {formatDuration(totals.total)} · Work {formatDuration(totals.work)} · Rest {formatDuration(totals.rest)}
                     </p>
@@ -1377,68 +1202,23 @@
                   {#if item.notes}<p class="muted small">{item.notes}</p>{/if}
                 </div>
                 <div class="actions">
-            <button class="primary" on:click={() => openTimer(item, 'timer')}>Start workout</button>
-            <button class="ghost" on:click={() => openTimer(item, 'big')}>Big Picture</button>
-            <button class="ghost" on:click={() => openEdit(item)}>Edit</button>
+            <button class="primary" onclick={() => openTimer(item, 'timer')}><i class="ri-play-fill" aria-hidden="true"></i> Start workout</button>
+            <button class="ghost" onclick={() => openTimer(item, 'big')}>Big Picture</button>
+            <button class="ghost" onclick={() => openEdit(item)}>Edit</button>
             <ActionMenu context={item.title || 'Planned workout'}>
-              <button type="button" on:click={() => openShare(item)}>Share</button>
-              <button type="button" on:click={() => openDuplicate(item)}>Duplicate</button>
-              <button class="danger" type="button" on:click={() => requestDeletePlan(item.id)}>Delete</button>
+              {#if item.plan_json?.wod}
+                <a href={'/wod?planned=' + encodeURIComponent(item.id)}>Adapt WOD</a>
+              {/if}
+              <button type="button" onclick={() => openShare(item)}>Share</button>
+              <button type="button" onclick={() => openDuplicate(item)}>Duplicate</button>
+              <button class="danger" type="button" onclick={() => requestDeletePlan(item.id)}>Delete</button>
             </ActionMenu>
           </div>
               </div>
-              {#if timelineForYaml(item.yaml_source).length}
-                {@const parsedPlan = planFromYaml(item.yaml_source)}
-                {#if parsedPlan}
-                  {@const summaryBlocks = buildPlannedSummary(parsedPlan)}
-                  {#if summaryBlocks.length}
-                    <div class="compact-summary rich planner-summary">
-                      {#each summaryBlocks as block}
-                        <div class="summary-block">
-                          <div class="summary-title">
-                            {#if block.count && block.count > 1}
-                              <span class="chip-pill pill-count">{block.count} ×</span>
-                            {/if}
-                            {block.title}
-                          </div>
-                          {#if block.items?.length}
-                            <div class="summary-items">
-                              {#each block.items as it}
-                                <span class="summary-chip fancy">
-                                  {#if it.label}<span class="chip-label">{it.label}</span>{/if}
-                                  {#if it.count && it.count > 1}
-                                    <span class="chip-pill pill-count">{it.count} ×</span>
-                                  {/if}
-                                  {#if it.work}
-                                    <span class="chip-pill">
-                                      <span>{it.work}</span>
-                                    </span>
-                                  {/if}
-                                  {#if it.on || it.off}
-                                    <span class="chip-pill pill-rest">
-                                      {#if it.on}<span class="on">{it.on}</span>{/if}
-                                      {#if it.off}
-                                        <span class="divider">/</span>
-                                        <span class="off">{it.off}</span>
-                                      {/if}
-                                    </span>
-                                  {/if}
-                                  {#if !it.label && !it.work && !it.on && !it.off}
-                                    {#if it.count && it.count > 1}
-                                      <span class="chip-pill"><span class="count">{it.count} ×</span></span>
-                                    {/if}
-                                    <span>{it.baseRaw}</span>
-                                  {/if}
-                                </span>
-                              {/each}
-                            </div>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
+              {#if summaryFor(item.yaml_source)?.blocks.length}
+                {const summaryBlocks = $derived(summaryFor(item.yaml_source)!.blocks)}
+                <SessionBlocks blocks={summaryBlocks} />
                   {/if}
-                {/if}
-              {/if}
             </article>
           {/each}
         </div>
@@ -1452,13 +1232,13 @@
     role="button"
     tabindex="0"
     aria-label="Close modal"
-    on:click={closeDuplicate}
-    on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeDuplicate()}
+    onclick={closeDuplicate}
+    onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeDuplicate()}
   ></div>
-  <div class="edit-modal" use:modal={{ onClose: closeDuplicate }}>
+  <div class="edit-modal" role="dialog" aria-modal="true" aria-label="Duplicate workout" {@attach modal(() => ({ onClose: closeDuplicate }))}>
     <header>
       <h3>Duplicate workout</h3>
-      <button class="ghost" on:click={closeDuplicate} aria-label="Close">✕</button>
+      <button class="ghost" onclick={closeDuplicate} aria-label="Close">✕</button>
     </header>
     <div class="form">
       <label>
@@ -1471,8 +1251,8 @@
       </label>
     </div>
     <div class="actions">
-      <button class="primary" on:click={handleDuplicateSave}>Duplicate</button>
-      <button class="ghost" on:click={closeDuplicate}>Cancel</button>
+      <button class="primary" onclick={handleDuplicateSave}>Duplicate</button>
+      <button class="ghost" onclick={closeDuplicate}>Cancel</button>
     </div>
   </div>
 {/if}
@@ -1483,24 +1263,24 @@
     role="button"
     tabindex="0"
     aria-label="Close modal"
-    on:click={closeDeleteConfirm}
-    on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeDeleteConfirm()}
+    onclick={closeDeleteConfirm}
+    onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeDeleteConfirm()}
   ></div>
-  <div class="confirm-modal" use:modal={{ onClose: closeDeleteConfirm }}>
+  <div class="confirm-modal" role="dialog" aria-modal="true" aria-label="Delete planned workout" {@attach modal(() => ({ onClose: closeDeleteConfirm }))}>
     <p>Delete this planned workout?</p>
     <p class="muted small">{confirmDeletePlan?.title || 'Planned workout'}</p>
     {#if deleteError}<p class="error small">{deleteError}</p>{/if}
     <div class="actions">
       <button
         class="ghost"
-        on:click={closeDeleteConfirm}
+        onclick={closeDeleteConfirm}
       >
         Cancel
       </button>
       <button
         class="danger"
         disabled={deleteStatus === 'Deleting…'}
-        on:click={() => confirmDeleteId && deletePlan(confirmDeleteId)}
+        onclick={() => confirmDeleteId && deletePlan(confirmDeleteId)}
       >
         {deleteStatus || 'Delete'}
       </button>
@@ -1509,20 +1289,19 @@
 {/if}
 
 {#if shareModalOpen && shareTarget}
-  {#await import('$lib/components/SharePlanModal.svelte') then module}
-    <svelte:component this={module.default}
+  {#await import('$lib/components/SharePlanModal.svelte') then { default: SharePlanModal }}
+    <SharePlanModal
       open={shareModalOpen}
       title={shareTarget.title || 'Planned workout'}
       defaultDate={shareDefaultDate}
       plannedId={shareTarget.id}
-      on:shared={() => {
+      omitLoadsByDefault={!!shareTarget.plan_json?.wod}
+      onShared={() => {
         loadPendingCount()
-        loadInvites('incoming', 'pending')
         pushToast('Workout shared.', 'success')
         closeShare()
       }}
-      on:error={(e) => pushToast(e.detail?.message || 'Failed to share workout', 'error')}
-      on:close={closeShare}
+      onClose={closeShare}
     />
   {:catch}
     <p class="error">The sharing dialog could not be loaded.</p>
@@ -1535,13 +1314,13 @@
     role="button"
     tabindex="0"
     aria-label="Close modal"
-    on:click={closeEdit}
-    on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeEdit()}
+    onclick={closeEdit}
+    onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeEdit()}
   ></div>
-	  <div class="edit-modal" role="dialog" aria-modal="true" aria-label={editId ? 'Edit planned workout' : 'Add planned workout'} tabindex="-1" use:modal={{ onClose: closeEdit, closeOnEscape: !($settings.editor?.vimMode ?? false) }}>
+	  <div class="edit-modal" role="dialog" aria-modal="true" aria-label={editId ? 'Edit planned workout' : 'Add planned workout'} tabindex="-1" {@attach modal(() => ({ onClose: closeEdit, closeOnEscape: !($settings.editor?.vimMode ?? false) }))}>
       <header>
         <h3>{editId ? 'Edit planned workout' : 'Add planned workout'}</h3>
-        <button class="ghost" disabled={editSaving} on:click={closeEdit} aria-label="Close">✕</button>
+        <button class="ghost" disabled={editSaving} onclick={closeEdit} aria-label="Close">✕</button>
       </header>
       <div class="form" inert={editSaving}>
         <div class="library-picker">
@@ -1551,8 +1330,8 @@
             <p class="muted small">Your saved workouts and ready-to-use templates.</p>
           </div>
           <div class="picker-actions">
-            <button class="primary" type="button" on:click={openLibrary}>{workoutChosen ? 'Change workout' : 'Choose from library'}</button>
-            {#if !workoutChosen}<button class="ghost" type="button" on:click={buildCustom}>Build my own</button>{/if}
+            <button class="primary" type="button" onclick={openLibrary}>{workoutChosen ? 'Change workout' : 'Choose from library'}</button>
+            {#if !workoutChosen}<button class="ghost" type="button" onclick={buildCustom}>Build my own</button>{/if}
           </div>
         </div>
         {#if workoutChosen}
@@ -1585,17 +1364,17 @@
               {#each editTags as tag}
                 <span class="tag-chip">
                   {tag}
-                  <button class="ghost icon-btn" aria-label="Remove tag" on:click={() => (editTags = editTags.filter((t) => t !== tag))}>×</button>
+                  <button class="ghost icon-btn" aria-label="Remove tag" onclick={() => (editTags = editTags.filter((t) => t !== tag))}>×</button>
                 </span>
               {/each}
               <div class="tag-input-wrap">
                 <input type="text" placeholder="Add tag" bind:value={newTag} />
-                <button class="ghost small" type="button" on:click={addTag}>Add</button>
+                <button class="ghost small" type="button" onclick={addTag}>Add</button>
               </div>
             </div>
           </label>
-          {#await import('$lib/timer/components/shared/YamlConfigEditor.svelte') then module}
-            <svelte:component this={module.default}
+          {#await import('$lib/timer/components/shared/YamlConfigEditor.svelte') then { default: YamlConfigEditor }}
+            <YamlConfigEditor
               title="Configuration (YAML)"
               bind:value={editYaml}
               parseError={previewResult.error}
@@ -1604,15 +1383,15 @@
               showActions={false}
               showShare={false}
               showNameInput={false}
-              on:valueChange={(e) => (editYaml = e.detail)}
-              on:openHelp={() => (showYamlHelp = true)}
+              onValueChange={(source) => (editYaml = source)}
+              onOpenHelp={() => (showYamlHelp = true)}
             />
           {:catch}
             <p class="error small">The enhanced editor could not be loaded. You can edit the YAML below.</p>
             <label>Workout YAML<textarea rows="12" bind:value={editYaml}></textarea></label>
           {/await}
-          {#await import('$lib/timer/components/shared/AiAssistantPanel.svelte') then module}
-            <svelte:component this={module.default}
+          {#await import('$lib/timer/components/shared/AiAssistantPanel.svelte') then { default: AiAssistantPanel }}
+            <AiAssistantPanel
               bind:prompt={aiPrompt}
               bind:editInstructions={aiEditInstructions}
               isGenerating={isGenerating}
@@ -1621,9 +1400,9 @@
               isEditing={isAiEditing}
               editStatus={aiEditStatus}
               editError={aiEditError}
-              on:generate={() => generateWorkoutFromAi()}
-              on:modify={() => modifyWorkoutWithAi()}
-              on:openSettings={openSettings}
+              onGenerate={() => generateWorkoutFromAi()}
+              onModify={() => modifyWorkoutWithAi()}
+              onOpenSettings={openSettings}
             />
           {:catch}
             <p class="error small">The AI assistant could not be loaded.</p>
@@ -1635,9 +1414,9 @@
             timeline={timelinePreview}
             showEditButtons={true}
             headerActionLabel="Edit session info"
-            on:editPlan={openPlanEditor}
-            on:editRound={(e) => openRoundEditor(e.detail.round, e.detail.index)}
-            on:editSet={(e) => openSetEditor(e.detail.roundIndex, e.detail.setIndex)}
+            onEditPlan={openPlanEditor}
+            onEditRound={({ round, index }) => openRoundEditor(round, index)}
+            onEditSet={({ roundIndex, setIndex }) => openSetEditor(roundIndex, setIndex)}
           />
         {/if}
           {/if}
@@ -1646,23 +1425,23 @@
       </div>
       {#if editError}<p class="error" role="alert">{editError}</p>{/if}
       <div class="actions">
-        <button class="primary" disabled={editSaving || !workoutChosen} on:click={savePlan}>{editSaving ? 'Saving…' : 'Save'}</button>
-        <button class="ghost" disabled={editSaving} on:click={closeEdit}>Cancel</button>
+        <button class="primary" disabled={editSaving || !workoutChosen} onclick={savePlan}>{editSaving ? 'Saving…' : 'Save'}</button>
+        <button class="ghost" disabled={editSaving} onclick={closeEdit}>Cancel</button>
       </div>
   </div>
 {/if}
 
 {#if libraryModalOpen}
-  {#await import('$lib/timer/components/LibraryModal.svelte') then module}
-    <svelte:component this={module.default}
+  {#await import('$lib/timer/components/LibraryModal.svelte') then { default: LibraryModal }}
+    <LibraryModal
       open={libraryModalOpen}
       workouts={libraryWorkouts}
       loading={libraryLoading}
       error={libraryError}
       selectLabel="Use workout"
-      on:retry={openLibrary}
-      on:close={() => (libraryModalOpen = false)}
-      on:select={(e) => selectTemplate(e.detail?.workout)}
+      onRetry={openLibrary}
+      onClose={() => (libraryModalOpen = false)}
+      onSelect={({ workout }) => selectTemplate(workout)}
     />
   {:catch}
     <p class="error">The workout library could not be loaded.</p>
@@ -1670,49 +1449,49 @@
 {/if}
 
 {#if showYamlHelp}
-  {#await import('$lib/timer/components/YamlHelpModal.svelte') then module}
-    <svelte:component this={module.default} open={showYamlHelp} on:close={() => (showYamlHelp = false)} />
+  {#await import('$lib/timer/components/YamlHelpModal.svelte') then { default: YamlHelpModal }}
+    <YamlHelpModal open={showYamlHelp} onClose={() => (showYamlHelp = false)} />
   {:catch}
     <p class="error">The YAML help could not be loaded.</p>
   {/await}
 {/if}
 {#if planEditorOpen}
-  {#await import('$lib/timer/components/PlanEditorModal.svelte') then module}
-    <svelte:component this={module.default}
+  {#await import('$lib/timer/components/PlanEditorModal.svelte') then { default: PlanEditorModal }}
+    <PlanEditorModal
       open={planEditorOpen}
       title={previewResult.plan?.title}
       description={previewResult.plan?.description}
       preStartSeconds={previewResult.plan?.preStartSeconds}
       preStartLabel={previewResult.plan?.preStartLabel}
-      on:close={closePlanEditor}
-      on:save={handlePlanSave}
+      onClose={closePlanEditor}
+      onSave={handlePlanSave}
     />
   {:catch}
     <p class="error">The session editor could not be loaded.</p>
   {/await}
 {/if}
 {#if roundEditorOpen}
-  {#await import('$lib/timer/components/RoundEditorModal.svelte') then module}
-    <svelte:component this={module.default}
+  {#await import('$lib/timer/components/RoundEditorModal.svelte') then { default: RoundEditorModal }}
+    <RoundEditorModal
       open={roundEditorOpen}
       round={roundEditorData}
       roundIndex={roundEditorIndex ?? 0}
-      on:close={closeRoundEditor}
-      on:save={handleRoundSave}
+      onClose={closeRoundEditor}
+      onSave={handleRoundSave}
     />
   {:catch}
     <p class="error">The round editor could not be loaded.</p>
   {/await}
 {/if}
 {#if setEditorOpen}
-  {#await import('$lib/timer/components/SetEditorModal.svelte') then module}
-    <svelte:component this={module.default}
+  {#await import('$lib/timer/components/SetEditorModal.svelte') then { default: SetEditorModal }}
+    <SetEditorModal
       open={setEditorOpen}
       roundIndex={setEditorRoundIndex ?? 0}
       setIndex={setEditorSetIndex ?? 0}
       set={setEditorData}
-      on:close={closeSetEditor}
-      on:save={handleSetSave}
+      onClose={closeSetEditor}
+      onSave={handleSetSave}
     />
   {:catch}
     <p class="error">The set editor could not be loaded.</p>
@@ -1735,10 +1514,19 @@
   .calendar-shell,
   .day-detail {
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 1rem;
-    background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
+    background: var(--color-surface-1);
   }
+  .today-block.no-plan, .today-head > div {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .4rem .8rem;
+  }
+  .today-block.no-plan { padding-block: .8rem; }
+  .today-block.no-plan p, .today-head .eyebrow { margin: 0; }
+  .today-head .eyebrow { color: var(--accent-ink); }
   .library-picker {
     display: flex;
     align-items: center;
@@ -1746,13 +1534,13 @@
     gap: 1rem;
     padding: 0.9rem 1rem;
     border: 1px solid color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     background: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface-1));
   }
   .library-picker p { margin: 0.2rem 0 0; }
   .picker-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   .picker-actions button { white-space: nowrap; }
-  .chosen-summary { display: grid; grid-template-columns: 1fr 1.5fr 0.7fr; gap: 0.5rem; padding: 0.85rem; margin: 0; border-radius: 12px; background: var(--color-surface-3); }
+  .chosen-summary { display: grid; grid-template-columns: 1fr 1.5fr 0.7fr; gap: 0.5rem; padding: 0.85rem; margin: 0; border-radius: var(--radius-control); background: var(--color-surface-3); }
   .chosen-summary dt { color: var(--color-text-muted); font-size: 0.8rem; }
   .chosen-summary dd { margin: 0.2rem 0 0; font-weight: 700; }
   .advanced-editor > summary { padding-block: 0.6rem; }
@@ -1797,41 +1585,41 @@
   .calendar-grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 0.45rem;
-    background: color-mix(in srgb, var(--color-surface-1) 60%, transparent);
+    gap: 1px;
+    background: var(--color-border);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
-    padding: 1rem;
+    border-radius: var(--radius-control);
+    overflow: hidden;
   }
   .dow {
+    padding: .38rem 0;
     text-align: center;
-    font-size: 0.9rem;
-    color: var(--color-text-muted);
+    font-size: .79rem;
+    color: var(--color-text-secondary);
+    background: var(--color-surface-2);
   }
-  .day {
-    min-height: 90px;
-    border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
-    border-radius: 10px;
-    padding: 0.55rem 0.55rem 0.45rem;
+  .calendar-grid .day {
+    min-height: 78px;
+    border: 0;
+    border-radius: 0;
+    padding: .4rem;
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
-    cursor: pointer;
-    background: color-mix(in srgb, var(--color-surface-2) 60%, transparent);
-    transition: border-color 120ms ease, background 120ms ease;
+    text-align: left;
+    gap: .2rem;
+    background: var(--color-surface-1);
+    font-variant-numeric: tabular-nums;
   }
-  .day:hover {
-    border-color: var(--color-border-hover);
+  .calendar-grid .day:hover { background: var(--color-surface-2); }
+  .calendar-grid .day.empty { background: var(--color-bg); }
+  .calendar-grid .day.active {
+    background: color-mix(in srgb, var(--color-accent) 7%, var(--color-surface-1));
+    box-shadow: inset 0 0 0 2px var(--color-accent);
   }
-  .day.empty {
-    background: transparent;
-    border: none;
-    cursor: default;
-  }
-  .day.active {
-    border-color: var(--color-accent);
-    background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface-2));
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 20%, transparent);
+  .day[aria-current='date'] .day-num {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    border-radius: 50%;
   }
   .hover-card {
     display: none;
@@ -1847,7 +1635,7 @@
       overflow: auto;
       background: color-mix(in srgb, var(--color-surface-2) 90%, transparent);
       border: 1px solid var(--color-border);
-      border-radius: 12px;
+      border-radius: var(--radius-control);
       padding: 0.75rem;
       box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
       opacity: 0;
@@ -1878,21 +1666,22 @@
     .hover-card .tag-row {
       margin-top: 0.25rem;
     }
-    .hover-card .hover-summary {
-      margin-top: 0.35rem;
-    }
   }
   .day:focus-visible {
     outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
+    outline-offset: -3px;
   }
   .day-top {
+    width: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
   }
   .day-num {
-    font-weight: 600;
+    width: 1.65rem;
+    line-height: 1.65rem;
+    text-align: center;
+    font-weight: 550;
   }
   .day-count {
     font-size: 0.85rem;
@@ -1957,14 +1746,15 @@
     border: 1px solid color-mix(in srgb, var(--color-accent) 60%, var(--color-border));
     color: var(--color-accent);
   }
+  .day-head h3, .card-header h4 { margin: 0; font-size: 1.05rem; }
+  .card-header p { margin: .25rem 0; }
   .day-detail .card {
-    border: 1px solid var(--color-border);
-    border-radius: 12px;
-    padding: 0.75rem;
-    background: color-mix(in srgb, var(--color-surface-1) 70%, transparent);
+    border-top: 1px solid var(--color-border);
+    padding-block: .9rem .25rem;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: .8rem;
+    overflow-wrap: anywhere;
   }
   .card-header {
     display: flex;
@@ -2004,7 +1794,7 @@
     z-index: 120;
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 1rem;
     min-width: 260px;
     box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
@@ -2027,7 +1817,7 @@
     z-index: 110;
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 1rem;
     width: min(960px, 95vw);
     max-height: 90vh;
@@ -2059,7 +1849,7 @@
   }
   input, textarea {
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.5rem 0.65rem;
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -2138,7 +1928,7 @@
   }
   .shares-block {
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 1rem;
     background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
     display: flex;
@@ -2153,97 +1943,12 @@
   }
   .shares-block input[type='date'] {
     padding: 0.35rem 0.5rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
   }
   /* Compact summary chips (reused from history) */
-  .compact-summary {
-    margin-top: 0.4rem;
-    padding: 0.6rem 0.75rem;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
-    border: 1px solid var(--color-border);
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    color: var(--color-text-primary);
-    font-size: 0.95rem;
-  }
-  .compact-summary.rich {
-    gap: 0.4rem;
-  }
-  .summary-block {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-  }
-  .summary-title {
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-  }
-  .summary-items {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-  .summary-chip {
-    padding: 0.25rem 0.5rem;
-    border-radius: 10px;
-    border: 1px solid var(--color-border);
-    background: color-mix(in srgb, var(--color-surface-1) 65%, transparent);
-    font-size: 0.9rem;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    flex-wrap: wrap;
-  }
-  /* base pill style so it can be used outside summary-chip context (e.g., round count) */
-  .chip-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.15rem 0.45rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
-    border: 1px solid color-mix(in srgb, var(--color-border) 80%, transparent);
-  }
-  .summary-chip.fancy .chip-label {
-    font-weight: 600;
-    color: var(--color-text-primary);
-  }
-  .summary-chip.fancy .chip-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.15rem 0.45rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--color-surface-2) 85%, transparent);
-    border: 1px solid color-mix(in srgb, var(--color-border) 80%, transparent);
-  }
-  .summary-chip.fancy .chip-pill.pill-rest {
-    background: color-mix(in srgb, var(--color-surface-2) 60%, transparent);
-  }
-  .summary-chip.fancy .chip-pill .on {
-    font-weight: 600;
-  }
-  .summary-chip.fancy .chip-pill .count {
-    font-weight: 700;
-  }
-  .summary-chip.fancy .chip-pill .off {
-    opacity: 0.7;
-  }
-  .summary-chip.fancy .chip-pill .divider {
-    opacity: 0.5;
-  }
-  .summary-chip.fancy .chip-pill.pill-count,
-  .chip-pill.pill-count {
-    font-weight: 700;
-    background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
-  }
   @media (max-width: 720px) {
     .library-picker { align-items: stretch; flex-direction: column; }
     .today-head {
@@ -2285,9 +1990,12 @@
     }
     .week-head {
       display: flex;
-      flex-direction: column;
-      gap: 0.4rem;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
     }
+    .week-head button { padding-inline: .6rem; }
     .week-list {
       display: flex;
       flex-direction: column;
@@ -2295,7 +2003,7 @@
     }
     .week-row {
       border: 1px solid var(--color-border);
-      border-radius: 12px;
+      border-radius: var(--radius-control);
       padding: 0.65rem;
       background: color-mix(in srgb, var(--color-surface-1) 60%, transparent);
       display: flex;
@@ -2346,9 +2054,6 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .mobile-only {
-      display: block;
-    }
   }
   @media (min-width: 1000px) {
     .planner-page {
@@ -2370,9 +2075,9 @@
     }
   }
   button {
-    min-height: 44px;
+    min-height: var(--control-height);
     padding: 0.5rem 0.8rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -2401,7 +2106,7 @@
   .today-card { align-items: center; gap: 1rem; }
   .today-card > div { min-width: 0; }
   .today-actions { flex-shrink: 0; }
-  .today-actions button, .card-header .actions button { min-height: 44px; }
+  .today-actions button, .card-header .actions button { min-height: var(--control-height); }
   .shares-block { order: 10; }
   .edit-modal > .actions { position: sticky; bottom: -1rem; background: var(--color-surface-2); padding-block: 0.75rem; border-top: 1px solid var(--color-border); z-index: 2; }
   @media (max-width: 640px) {
@@ -2410,7 +2115,6 @@
     .edit-modal { inset: 0; transform: none; width: 100%; max-height: 100dvh; border-radius: 0; padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
     .edit-modal > .actions { margin-top: auto; }
   }
-  .calendar-grid { padding: 0.65rem; }
   @media (min-width: 721px) and (max-width: 1100px) {
     .today-card { flex-direction: column; align-items: stretch; }
     .today-actions { justify-content: flex-start; }

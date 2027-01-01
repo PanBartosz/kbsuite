@@ -27,10 +27,18 @@
   flex-wrap: nowrap;
 }
 .timer-panel.mobile-workout.mobile-workout .timer-panel__status-group { gap: 0.25rem; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
-.timer-panel.mobile-workout.mobile-workout .timer-panel__status-pill { padding: 0.25rem 0.4rem; font-size: 0.8rem; }
+.timer-panel.mobile-workout.mobile-workout .timer-panel__status-pill {
+  font-size: 0.8rem;
+  white-space: normal;
+  gap: 0.35rem;
+  text-align: left;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+.timer-panel.mobile-workout.mobile-workout .timer-panel__status-pill::before { flex-shrink: 0; }
 .timer-panel.mobile-workout.mobile-workout .timer-panel__phase { font-size: 0.75rem; }
-.timer-panel.mobile-workout.mobile-workout .status-actions { gap: 0.3rem; flex: 0 0 auto; }
-.timer-panel.mobile-workout.mobile-workout .status-actions button { min-height: 48px; min-width: 48px; }
+.timer-panel.mobile-workout.mobile-workout .status-actions { gap: 0.3rem; flex-wrap: wrap; justify-content: flex-end; max-width: 72%; flex: 0 0 auto; }
+.timer-panel.mobile-workout.mobile-workout .status-actions button { min-height: 48px; min-width: 48px; padding-inline: .5rem; }
 .timer-panel.mobile-workout.mobile-workout .timer-inline,
 .timer-panel.mobile-workout.mobile-workout .timer-card,
 .timer-panel.mobile-workout.mobile-workout .timer-and-slot { min-width: 0; width: 100%; gap: 0.5rem; }

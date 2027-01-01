@@ -14,11 +14,11 @@
     type ExerciseId
   } from '../stores/session'
   import type { PoseClient } from '../pose/poseClient'
-  import { frameSize } from '../pose/protocol'
+  import { frameSize, nextFrameTime } from '../pose/protocol'
   import { drawPose } from '../pose/drawing'
   import { createCounterForExercise, getExerciseOption } from '../exercises/config'
   import type { RepCounter } from '../pose/repCounter'
-  import { extractFrameSignals, type FrameSignals } from '../pose/signals'
+  import { extractFrameSignals, indexKeypoints, type FrameSignals } from '../pose/signals'
   import { initAudio, playRepSound, releaseAudio } from '../audio/counterSound'
   import {
     getVoiceOptions,
@@ -30,37 +30,41 @@
     type VoiceCueKey
   } from '../audio/voicePack'
   import { GestureEngine, type GestureEvent } from '../pose/gestures'
-  import { settings, setCounterSettings } from '$lib/stores/settings'
+  import { settings } from '$lib/stores/settings'
 
-  export let autoStart = false
-  export let showControls: boolean | undefined = undefined
-  export let showStats: boolean | undefined = undefined
+  interface Props {
+    autoStart?: boolean;
+    showControls?: boolean | undefined;
+    showStats?: boolean | undefined;
+  }
 
-  let videoEl: HTMLVideoElement
-  let canvasEl: HTMLCanvasElement
+  let { autoStart = false, showControls = undefined, showStats = undefined }: Props = $props();
+
+  let videoEl = $state<HTMLVideoElement>()!
+  let canvasEl = $state<HTMLCanvasElement>()!
   let ctx: CanvasRenderingContext2D | null = null
   let stream: MediaStream | null = null
   let client: PoseClient | null = null
-  let detectorReady = false
-  let mounted = false
-  let visible = true
-  let cameraPreparing = false
+  let detectorReady = $state(false)
+  let mounted = $state(false)
+  let visible = $state(true)
+  let cameraPreparing = $state(false)
   let cameraAttempt = 0
   let preparingDetector = false
-  let detectorError: string | null = null
-  let tracking = false
+  let detectorError: string | null = $state(null)
+  let tracking = $state(false)
   let lastStatsTs = 0
+  let framesSinceStats = 0
   let videoCallback: number | null = null
   let lastVideoTime = -1
   let staleTimer: ReturnType<typeof setTimeout> | undefined
-  let lastSendTs = 0
-  let cameraError: string | null = null
+  let nextSendTs = 0
+  let cameraError: string | null = $state(null)
   let raf = 0
   let lastPoseTs = 0
-  let lastSignals: FrameSignals | null = null
-  let lastActiveHand: 'left' | 'right' | 'both' | null = null
-  let countdownTimer: number | null = null
-  let backend = ''
+  let lastSignals: FrameSignals | null = $state.raw(null)
+  let lastActiveHand: 'left' | 'right' | 'both' | null = $state(null)
+  let backend = $state('')
   let counter: RepCounter | null = null
   let lastExerciseId: ExerciseId | null = null
   const gestureEngine = new GestureEngine()
@@ -68,20 +72,18 @@
   let repTimestamps: number[] = []
   const RPM_WINDOW_REPS = 5
   const voiceOptions = getVoiceOptions()
-  let voiceSelected = $settings.counter.voiceSelected ?? voiceOptions[0]?.id ?? 'alloy'
-  let voiceEnabled = $settings.counter.voiceEnabled
-  let voicePackLoaded = false
+  const voiceSelected = $derived($settings.counter.voiceSelected ?? voiceOptions[0]?.id ?? 'alloy')
+  const voiceEnabled = $derived($settings.counter.voiceEnabled)
+  let voicePackLoaded = $state(false)
   let voicePackError: string | null = null
   let voiceMaxNumber = 0
-  let lastPhase = ''
-  let debugOverlay = $settings.counter.debugOverlay
-  let videoAspect = 16 / 9
-  let lowFpsMode = $settings.counter.lowFpsMode
-  let gesturesEnabled = true
-  let countingEnabled = true
-  let overlayMode: ExerciseId | 'disabled' = 'swing'
-  const LOCKOUT_HEAD_THRESH = 0.5
-  const LOCKOUT_HOLD_MS = 75
+  let lastPhase = $state('')
+  const debugOverlay = $derived($settings.counter.debugOverlay)
+  let videoAspect = $state(16 / 9)
+  const lowFpsMode = $derived($settings.counter.lowFpsMode)
+  let gesturesEnabled = $state(true)
+  let countingEnabled = $state(true)
+  let overlayMode: ExerciseId | 'disabled' = $state('swing')
 
   function clearRpm() {
     repTimestamps = []
@@ -107,19 +109,25 @@
     rpmStore.set(Number.isFinite(estimate) ? estimate : null)
   }
 
-  $: currentThresholds = $thresholds
-  $: currentExercise = getExerciseOption($exercise)
-  $: counter = createCounterForExercise(currentExercise.id, currentThresholds)
-  $: lockoutMinGap = currentThresholds.lockout.minRepMs
-  $: currentLowBand = currentExercise.type === 'lockout' ? currentThresholds.lockout.lowBand : null
-  $: if (currentExercise.id !== lastExerciseId && counter) {
-    repCount.set(0)
-    lastCount = 0
-    clearRpm()
-    counter.reset()
-    lastExerciseId = currentExercise.id
-    gestureEngine.reset()
-  }
+  const currentThresholds = $derived($thresholds)
+  const currentExercise = $derived(getExerciseOption($exercise))
+  // Retain tracking when unrelated preferences such as theme or sound change.
+  const calibration = $derived(JSON.stringify([currentExercise.id, currentThresholds[currentExercise.id]]))
+  let appliedCalibration = ''
+  $effect.pre(() => {
+    if (calibration === appliedCalibration) return
+    appliedCalibration = calibration
+    const id = currentExercise.id
+    if (id !== lastExerciseId) {
+      repCount.set(0)
+      lastCount = 0
+      clearRpm()
+      lastExerciseId = id
+      gestureEngine.reset()
+    }
+    counter = createCounterForExercise(id, currentThresholds)
+    counter.reset(lastCount)
+  })
 
   const handleReady = (backendName: string) => {
     detectorReady = true
@@ -165,22 +173,6 @@
     if (!silent) {
       feedback.set(`Mode: ${opt.label}`)
       playModeCue(id)
-    }
-  }
-
-  const handleVoiceChange = async (event: Event) => {
-    const target = event.target as HTMLSelectElement
-    voiceSelected = target.value
-    setCounterSettings({ voiceSelected })
-    await loadVoiceSelected()
-  }
-
-  const handleVoiceToggle = async (event: Event) => {
-    const target = event.target as HTMLInputElement
-    voiceEnabled = target.checked
-    setCounterSettings({ voiceEnabled })
-    if (voiceEnabled && !voicePackLoaded) {
-      await loadVoiceSelected()
     }
   }
 
@@ -245,37 +237,41 @@
     ctx.restore()
   }
 
-  const handlePoses = (poses: Pose[], ts: number) => {
+  const handlePoses = (poses: Pose[], ts: number, overhead = false) => {
     if (!shouldInfer() || !ctx) return
-    ctx.clearRect(0, 0, canvasEl.width, canvasEl.height)
     if (!poses.length) {
+      counter?.interruptHold()
+      gestureEngine.interruptHold()
       clearOverlay()
       return
     }
     if (lastPoseTs && ts - lastPoseTs > 1000) invalidateTracking()
+    else if (lastPoseTs && ts - lastPoseTs > 350) gestureEngine.interruptHold()
     const pose = poses[0]
-    drawPose(ctx, pose)
+    const named = indexKeypoints(pose)
+    ctx.clearRect(0, 0, canvasEl.width, canvasEl.height)
+    drawPose(ctx, pose, undefined, named)
     tracking = true
     clearTimeout(staleTimer)
     staleTimer = setTimeout(clearOverlay, 1000)
 
-    const delta = lastPoseTs ? ts - lastPoseTs : 0
-    const fps = delta ? Math.round(1000 / delta) : 0
     lastPoseTs = ts
 
-    const frameSignals = extractFrameSignals(pose, canvasEl.width / 1920)
-    lastSignals = frameSignals
+    const frameSignals = extractFrameSignals(pose, canvasEl.width / 1920, named)
+    frameSignals.overhead = overhead
     const gestureEvents = gesturesEnabled
       ? gestureEngine.update(frameSignals, currentThresholds.swing, ts)
       : []
     if (gestureEvents.length) {
+      const mode = $exercise
       handleGestureEvents(gestureEvents)
+      if (mode !== $exercise || gestureEvents.some(event => event.id === 'reset')) return
     }
     const update = countingEnabled ? counter?.update(frameSignals, ts) : null
-    lastActiveHand = typeof counter?.getActiveHand === 'function' ? counter.getActiveHand() : null
+    lastActiveHand = counter?.getActiveHand?.() ?? null
     if (update?.state) lastPhase = update.state
     if (update) {
-      repCount.set(update.count)
+      if (update.count !== lastCount) repCount.set(update.count)
       if (update.count > lastCount) {
         updateRpm(ts)
         let voiced = false
@@ -293,19 +289,27 @@
       }
     }
 
+    framesSinceStats++
     if (ts - lastStatsTs >= 500) {
+      const fps = Math.round(1000 * framesSinceStats / (ts - lastStatsTs))
       lastStatsTs = ts
+      framesSinceStats = 0
+      lastSignals = frameSignals
       poseStats.update((s) => ({ ...s, fps, confidence: frameSignals.confidence, backend }))
     }
 
-    if (debugOverlay && lastSignals) {
-      drawDebugOverlay(ctx, lastSignals, lastActiveHand, lastPhase, lastCount)
+    if (debugOverlay) {
+      drawDebugOverlay(ctx, frameSignals, lastActiveHand, lastPhase, lastCount)
     }
   }
 
   const clearOverlay = () => {
-    ctx?.clearRect(0, 0, canvasEl?.width ?? 0, canvasEl?.height ?? 0)
+    if (tracking) ctx?.clearRect(0, 0, canvasEl.width, canvasEl.height)
     tracking = false
+    lastSignals = null
+    lastActiveHand = null
+    lastPhase = ''
+    framesSinceStats = 0
     clearTimeout(staleTimer)
     if (Date.now() - lastStatsTs >= 500) {
       lastStatsTs = Date.now()
@@ -319,7 +323,7 @@
     gestureEngine.reset()
     lastPoseTs = 0
     lastVideoTime = -1
-    lastSendTs = 0
+    nextSendTs = 0
     clearRpm()
     clearOverlay()
   }
@@ -349,9 +353,9 @@
   const sampleFrame = () => {
     if (!shouldInfer() || !detectorReady) return
     const now = performance.now()
-    if (videoEl.readyState >= 2 && videoEl.videoWidth &&
-      now - lastSendTs >= (lowFpsMode ? 100 : 50) && videoEl.currentTime !== lastVideoTime) {
-      lastSendTs = now
+    if (client && !client.busy && videoEl.readyState >= 2 && videoEl.videoWidth &&
+      now >= nextSendTs && videoEl.currentTime !== lastVideoTime) {
+      nextSendTs = nextFrameTime(now, nextSendTs, lowFpsMode)
       lastVideoTime = videoEl.currentTime
       const size = frameSize(videoEl.videoWidth, videoEl.videoHeight)
       if (canvasEl.width !== size.width || canvasEl.height !== size.height) {
@@ -359,9 +363,11 @@
         canvasEl.height = size.height
       }
       videoAspect = videoEl.videoWidth / videoEl.videoHeight
-      void client?.capture(() => createImageBitmap(videoEl, {
-        resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'low'
-      }))
+      const needsResize = size.width !== videoEl.videoWidth || size.height !== videoEl.videoHeight
+      void client.capture(() => needsResize
+        ? createImageBitmap(videoEl, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'low' })
+        : createImageBitmap(videoEl), Date.now(),
+        countingEnabled && currentExercise.type === 'lockout' ? currentThresholds.lockout.headThresh : undefined)
     }
     scheduleFrame()
   }
@@ -388,11 +394,11 @@
           }
         } : undefined
       })
-      client.init()
+      client.init(backend)
     } catch (error) {
       handleError(String(error))
     } finally {
-      preparingDetector = false
+      if (attempt === cameraAttempt) preparingDetector = false
     }
   }
 
@@ -404,6 +410,7 @@
   }
 
   const startCamera = async () => {
+    if (!mounted || !visible || $runState === 'idle' || cameraPreparing) return
     const attempt = ++cameraAttempt
     cameraPreparing = true
     cameraError = null
@@ -412,7 +419,7 @@
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30, max: 30 } },
         audio: false
       })
-      if (!mounted || attempt !== cameraAttempt || $runState === 'idle') {
+      if (!mounted || !visible || attempt !== cameraAttempt) {
         acquired.getTracks().forEach((track) => track.stop())
         return
       }
@@ -443,18 +450,30 @@
   }
 
   const stopCamera = () => {
-    stream?.getTracks().forEach((track) => track.stop())
+    stream?.getTracks().forEach((track) => { track.onended = null; track.stop() })
     stream = null
     if (videoEl) videoEl.srcObject = null
   }
 
-  const retryCamera = async () => {
+  // Android can leave a live-looking track with no new frames after app switching.
+  // Release both capture and inference while hidden, then create fresh resources.
+  // Keep the count and host's phase directives intact.
+  const releaseCapture = () => {
+    cameraAttempt += 1
+    cameraPreparing = false
+    preparingDetector = false
     invalidateTracking()
+    cancelLoop()
     client?.destroy()
     client = null
     detectorReady = false
-    detectorError = null
+    poseStats.update((stats) => ({ ...stats, ready: false, fps: 0 }))
     stopCamera()
+  }
+
+  const retryCamera = async () => {
+    releaseCapture()
+    detectorError = null
     await startCamera()
   }
 
@@ -488,6 +507,11 @@
   export const resumeSession = () => {
     invalidateTracking()
     runState.set('running')
+    if (visible && !stream && !cameraPreparing) {
+      detectorError = null
+      feedback.set(null)
+      void startCamera()
+    }
     syncLoop()
   }
 
@@ -506,6 +530,22 @@
 
   // External hook for embedding contexts (e.g., Big Picture) to zero the rep counter.
   export const resetReps = () => resetCount(null, false)
+
+  export const restoreSession = (count: number, paused: boolean) => {
+    const safeCount = Number.isFinite(count) ? Math.max(0, Math.round(count)) : 0
+    counter?.reset(safeCount)
+    counter?.resetTracking()
+    repCount.set(safeCount)
+    lastCount = safeCount
+    feedback.set(null)
+    detectorError = null
+    runState.set(paused ? 'paused' : 'running')
+    if (!paused) {
+      initAudio()
+      void startCamera()
+      void loadVoiceSelected()
+    }
+  }
 
   export const stopSession = () => {
     cameraAttempt += 1
@@ -560,35 +600,49 @@
     clearRpm()
   }
 
-  $: effectiveMode = countingEnabled ? overlayMode : 'disabled'
-  $: modeBadgeLabel =
-    effectiveMode === 'disabled'
+  let effectiveMode = $derived(countingEnabled ? overlayMode : 'disabled')
+  let modeBadgeLabel =
+    $derived(effectiveMode === 'disabled'
       ? 'Disabled'
       : effectiveMode === 'lockout'
         ? 'Lockout mode'
-        : 'Swing mode'
+        : 'Swing mode')
+
+  const suspendCapture = () => {
+    visible = false
+    releaseCapture()
+  }
 
   const visibilityChanged = () => {
-    visible = document.visibilityState === 'visible'
-    invalidateTracking()
+    const nextVisible = document.visibilityState === 'visible'
+    if (!nextVisible) { suspendCapture(); return }
+    visible = true
+    if ($runState === 'running' && !stream && !cameraPreparing) {
+      detectorError = null
+      feedback.set(null)
+      void startCamera()
+    }
     syncLoop()
   }
 
-  // Dependencies must be explicit for Svelte's legacy reactive statements.
-  $: if (mounted) {
-    visible; countingEnabled; gesturesEnabled; $runState; detectorReady; cameraPreparing
-    syncLoop()
-  }
-  $: if (mounted && voiceEnabled && $runState !== 'idle') {
-    voiceSelected
-    void loadVoiceSelected()
-  }
-  $: if (mounted && !voiceEnabled) { releaseVoicePack(); voicePackLoaded = false }
+  $effect(() => {
+    if (mounted) syncLoop()
+  })
+  $effect(() => {
+    if (mounted && voiceEnabled && $runState !== 'idle') {
+      void loadVoiceSelected()
+    }
+  })
+  $effect(() => {
+    if (mounted && !voiceEnabled) { releaseVoicePack(); voicePackLoaded = false }
+  })
 
   onMount(() => {
     mounted = true
     visible = document.visibilityState === 'visible'
     document.addEventListener('visibilitychange', visibilityChanged)
+    window.addEventListener('pagehide', suspendCapture)
+    window.addEventListener('pageshow', visibilityChanged)
     if (autoStart) void startSession()
   })
 
@@ -596,41 +650,25 @@
     mounted = false
     stopSession()
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibilityChanged)
-    if (countdownTimer) clearInterval(countdownTimer)
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', suspendCapture)
+      window.removeEventListener('pageshow', visibilityChanged)
+    }
   })
 
-  $: {
-    let changed = false
-    if ($settings.counter.lowFpsMode !== lowFpsMode) {
-      lowFpsMode = $settings.counter.lowFpsMode
-      changed = true
-    }
-    if ($settings.counter.voiceEnabled !== voiceEnabled) {
-      voiceEnabled = $settings.counter.voiceEnabled
-      changed = true
-    }
-    if ($settings.counter.debugOverlay !== debugOverlay) {
-      debugOverlay = $settings.counter.debugOverlay
-      changed = true
-    }
-    if ($settings.counter.voiceSelected && $settings.counter.voiceSelected !== voiceSelected) {
-      voiceSelected = $settings.counter.voiceSelected
-      changed = true
-    }
-    if (changed) {
-      setCounterSettings({ lowFpsMode, debugOverlay, voiceEnabled, voiceSelected })
-    }
-  }
 </script>
 
-<div class="session" class:running={$runState === 'running'}>
+<div class={['session', { running: $runState === 'running' }]}>
   <div class="video-panel" style={`aspect-ratio: ${videoAspect}`}>
+    {#if $runState === 'idle'}
+      <i class="camera-guide ri-camera-line" aria-hidden="true"></i>
+    {/if}
     <video bind:this={videoEl} muted playsinline></video>
     <canvas bind:this={canvasEl}></canvas>
     {#if cameraError || detectorError}
       <div class="camera-status" role="status">
         <span>{cameraError || detectorError}</span>
-        {#if $runState !== 'idle'}<button type="button" on:click={retryCamera}>Retry camera</button>{/if}
+        {#if $runState !== 'idle'}<button type="button" onclick={retryCamera}>Retry camera</button>{/if}
       </div>
     {:else if $runState === 'idle' || cameraPreparing || !detectorReady || !tracking || $runState === 'paused'}
       <div class="camera-status" role="status">
@@ -639,8 +677,7 @@
           !detectorReady ? 'Preparing counter…' : 'Position your full body in view'}
       </div>
     {/if}
-    <div class="mode-badge" class:lockout={effectiveMode === 'lockout'} class:disabled={effectiveMode === 'disabled'}>
-      <div class="mode-label">Mode</div>
+    <div class={['mode-badge', { lockout: effectiveMode === 'lockout', disabled: effectiveMode === 'disabled' }]}>
       <div class="mode-value">{modeBadgeLabel}</div>
     </div>
     <div class="rep-badge">
@@ -660,22 +697,29 @@
     <div class="controls">
       <div class="row mode-row">
         <div class="mode-buttons">
-          <button class="large mode-btn" class:active={$exercise === 'swing'} on:click={() => setExerciseMode('swing')}>
+          <button class={['large mode-btn', { active: $exercise === 'swing' }]} aria-pressed={$exercise === 'swing'} onclick={() => setExerciseMode('swing')}>
             Swing mode
           </button>
-          <button class="large mode-btn" class:active={$exercise === 'lockout'} on:click={() => setExerciseMode('lockout')}>
+          <button class={['large mode-btn', { active: $exercise === 'lockout' }]} aria-pressed={$exercise === 'lockout'} onclick={() => setExerciseMode('lockout')}>
             Lockout mode
           </button>
         </div>
       </div>
 
       <div class="row session-actions">
-        <button class="primary large" on:click={$runState === 'paused' ? resumeSession : startSession} disabled={$runState === 'running'}>
+        <button class="primary large" onclick={$runState === 'paused' ? resumeSession : startSession} disabled={$runState === 'running'}>
+          <i class="ri-play-fill" aria-hidden="true"></i>
           {$runState === 'running' ? 'Running' : $runState === 'paused' ? 'Resume' : 'Start'}
         </button>
-        <button class="large" on:click={pauseSession} disabled={$runState !== 'running'}>Pause</button>
-        <button class="large" on:click={stopSession}>Stop</button>
-        <button class="ghost large" on:click={() => resetCount('Counter reset', true)}>Reset count</button>
+        <button class="large" onclick={pauseSession} disabled={$runState !== 'running'}>
+          <i class="ri-pause-fill" aria-hidden="true"></i>Pause
+        </button>
+        <button class="large" onclick={stopSession}>
+          <i class="ri-stop-fill" aria-hidden="true"></i>Stop
+        </button>
+        <button class="ghost large" onclick={() => resetCount('Counter reset', true)}>
+          <i class="ri-restart-line" aria-hidden="true"></i>Reset count
+        </button>
       </div>
     </div>
   {/if}
@@ -727,22 +771,20 @@
       {:else}
         <div>
           <div class="label">Lockout head</div>
-          <div class="value smallnum">{LOCKOUT_HEAD_THRESH.toFixed(2)}x</div>
+          <div class="value smallnum">{currentThresholds.lockout.headThresh.toFixed(2)}x</div>
         </div>
         <div>
           <div class="label">Hold</div>
-          <div class="value smallnum">{LOCKOUT_HOLD_MS} ms</div>
+          <div class="value smallnum">{currentThresholds.lockout.holdMs} ms</div>
         </div>
         <div>
           <div class="label">Min rep gap</div>
-          <div class="value smallnum">{lockoutMinGap} ms</div>
+          <div class="value smallnum">{currentThresholds.lockout.minRepMs} ms</div>
         </div>
-        {#if currentLowBand !== null}
-          <div>
-            <div class="label">Reset band</div>
-            <div class="value smallnum">&lt; {currentLowBand.toFixed(2)}x shoulder</div>
-          </div>
-        {/if}
+        <div>
+          <div class="label">Reset band</div>
+          <div class="value smallnum">&lt; {currentThresholds.lockout.lowBand.toFixed(2)}x shoulder</div>
+        </div>
       {/if}
       </div>
     </details>
@@ -758,11 +800,11 @@
 
 {#if showControls !== false}
   <div class="mobile-bar">
-    <button class="primary" on:click={$runState === 'running' ? pauseSession : $runState === 'paused' ? resumeSession : startSession}>
+    <button class="primary" onclick={$runState === 'running' ? pauseSession : $runState === 'paused' ? resumeSession : startSession}>
       {$runState === 'running' ? 'Pause' : $runState === 'paused' ? 'Resume' : 'Start'}
     </button>
-    <button disabled={$runState === 'idle'} on:click={stopSession}>Stop</button>
-    <button class="ghost" on:click={() => resetCount('Counter reset', true)}>Reset</button>
+    <button disabled={$runState === 'idle'} onclick={stopSession}>Stop</button>
+    <button class="ghost" onclick={() => resetCount('Counter reset', true)}>Reset</button>
   </div>
 {/if}
 
@@ -784,16 +826,28 @@
   .session {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 1.25rem;
-    align-items: flex-start;
+    gap: 1rem;
+    align-items: stretch;
   }
   .video-panel {
     position: relative;
     width: 100%;
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     overflow: hidden;
-    background: var(--color-surface-1);
+    align-self: start;
+    container-type: inline-size;
+    background: color-mix(in srgb, var(--color-text-secondary) 10%, var(--color-surface-2));
+  }
+  .camera-guide {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: var(--color-text-muted);
+    font-size: clamp(1.7rem, 8cqw, 3rem);
+    line-height: 1;
+    opacity: .7;
   }
   video,
   canvas {
@@ -807,9 +861,10 @@
     pointer-events: none;
   }
   .controls {
+    max-height: 340px;
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 1rem;
     display: flex;
     flex-direction: column;
@@ -843,7 +898,7 @@
     left: 12px;
     background: color-mix(in srgb, var(--color-surface-2) 85%, transparent);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 0.6rem 1rem;
     color: var(--color-text-primary);
   }
@@ -853,8 +908,10 @@
     color: var(--color-text-muted);
   }
   .rep-badge .rep-number {
-    font-size: 5rem;
-    font-weight: 900;
+    font-size: clamp(2.4rem, 15cqw, 5rem);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.05em;
+    font-weight: 750;
     line-height: 1.05;
   }
   .phase-badge {
@@ -863,7 +920,7 @@
     right: 12px;
     background: color-mix(in srgb, var(--color-surface-2) 90%, transparent);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 0.55rem 0.85rem;
     color: var(--color-text-primary);
     min-width: 140px;
@@ -876,7 +933,7 @@
   }
   .phase-badge .phase-value {
     font-size: 2.4rem;
-    font-weight: 900;
+    font-weight: 700;
     line-height: 1.05;
   }
   .phase-badge .phase-sub {
@@ -889,33 +946,26 @@
     right: 12px;
     background: var(--color-accent);
     color: var(--color-on-accent);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 0.5rem 1rem 0.7rem;
     max-width: 50%;
     text-align: center;
   }
   .mode-badge.lockout {
-    background: linear-gradient(135deg, #f97316, #fb923c);
-    color: #0a0a0a;
+    background: var(--color-success);
+    color: var(--color-surface-deeper);
   }
   .mode-badge.disabled {
-    background: linear-gradient(135deg, #1f2937, #111827);
-    color: #e5e7eb;
-    border: 1px solid #374151;
+    background: var(--color-surface-1);
+    color: var(--color-text-secondary);
   }
   .mode-badge {
     box-shadow: none;
     border: none;
   }
-  .mode-label {
-    font-size: 0.85rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    opacity: 0.8;
-  }
   .mode-value {
     font-size: clamp(0.9rem, 2vw, 1.25rem);
-    font-weight: 900;
+    font-weight: 700;
     line-height: 1.05;
   }
   .stats.calib .value {
@@ -929,20 +979,32 @@
     background: var(--color-surface-2);
     color: var(--color-text-primary);
     border: 1px solid var(--color-border);
-    border-radius: 10px;
-    padding: 1rem 1.3rem;
+    border-radius: var(--radius-control);
+    padding: .6rem .8rem;
     cursor: pointer;
-    transition: transform 0.1s ease, border-color 0.1s ease;
-    font-size: 1.25rem;
-    min-height: 60px;
+    transition: border-color .1s ease;
+    font-size: 1rem;
+    min-height: 48px;
+    font-weight: 550;
   }
-  .large {
-    font-size: 1.3rem;
-    padding: 1.05rem 1.4rem;
-    min-height: 64px;
+  .session-actions {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: 1fr 54px;
+    flex: 1;
+    align-items: stretch;
   }
+  .session-actions button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .35rem;
+  }
+  .session-actions i { font-size: 1.4rem; line-height: 1; }
+  .session-actions .ghost { flex-direction: row; grid-column: 1 / -1; }
+  .session-actions .primary { font-weight: 700; }
   button:hover:enabled {
-    transform: translateY(-1px);
     border-color: var(--color-accent);
   }
   /* Controls moved to settings; keep base button sizing only */
@@ -958,15 +1020,13 @@
   }
   .mode-btn {
     flex: 1;
-    font-weight: 800;
-    text-transform: none;
-    border: 2px solid var(--color-border);
+    font-weight: 600;
+    background: var(--color-surface-1);
   }
   .mode-btn.active {
     border-color: var(--color-accent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 20%, transparent);
-    background: var(--color-accent);
-    color: var(--color-on-accent);
+    background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface-1));
+    color: var(--accent-ink);
   }
   button:disabled {
     opacity: 0.6;
@@ -979,7 +1039,7 @@
   }
   .ghost {
     background: transparent;
-    border: 1px dashed var(--color-border);
+    color: var(--color-text-secondary);
   }
   .label {
     font-size: 0.8rem;
@@ -997,9 +1057,8 @@
   }
   .diagnostics {
     grid-column: 1 / -1;
-    margin-top: 0.75rem;
-    border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-top: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--color-surface-1) 55%, transparent);
   }
   .diagnostics summary {
@@ -1025,7 +1084,6 @@
     .rep-badge { top: 8px; left: 8px; padding: 0.45rem 0.65rem; }
     .rep-badge .rep-number { font-size: 3rem; }
     .mode-badge { top: 8px; right: 8px; padding: 0.45rem 0.6rem; }
-    .mode-label { font-size: 0.7rem; }
     .mode-btn { font-size: 1rem; padding: 0.65rem 0.5rem; min-height: 48px; }
     .controls {
       padding: 0.85rem;
@@ -1047,6 +1105,7 @@
       z-index: 10;
     }
     .ghost {
+      color: var(--color-text-primary);
       border-style: solid;
     }
     .mobile-bar button { min-width: 0; padding: 0.65rem 0.35rem; font-size: 1rem; min-height: 48px; }

@@ -1,5 +1,5 @@
 import { derived, writable } from 'svelte/store'
-import type { DerivedThresholds, LockoutConfig } from '../pose/repCounter'
+import { getThresholds } from '../exercises/settings'
 import { settings } from '$lib/stores/settings'
 
 export type ExerciseId = 'swing' | 'lockout'
@@ -30,21 +30,4 @@ export const poseStats = writable<PoseStats>({
   confidence: 0
 })
 
-export const thresholds = derived<typeof settings, { swing: DerivedThresholds; lockout: LockoutConfig }>(
-  settings,
-  (value) => ({
-    swing: {
-      apexHeight: value.counter.swingApexHeight,
-      resetHeight: value.counter.swingResetHeight,
-      hingeExit: value.counter.swingHingeExit,
-      minRepMs: value.counter.swingMinRepMs
-    },
-    lockout: {
-      lowBand: value.counter.lockoutLowBand,
-      headThresh: value.counter.lockoutHeadThresh,
-      holdMs: value.counter.lockoutHoldMs,
-      minRepMs: value.counter.lockoutMinRepMs,
-      name: 'lockout'
-    }
-  })
-)
+export const thresholds = derived(settings, (value) => getThresholds(value.counter))

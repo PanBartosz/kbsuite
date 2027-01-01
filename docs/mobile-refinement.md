@@ -4,6 +4,8 @@ Target: Samsung Galaxy A35, Android; Chrome is the assumed browser until confirm
 Both portrait and landscape use a numbers-first Big Picture view. Desktop layout,
 workout schemas, API routes and saved data remain compatible.
 
+The sections below document the original mobile work. See the [current detector checks](detector.md) for updated measurements, recording playback and model packaging.
+
 ## Implementation
 
 - Camera requests 640×480 at up to 30 FPS. Actual capture dimensions can differ;
@@ -54,8 +56,8 @@ system node-gyp helper. Playwright uses the installed Brave executable on this
 machine. Elsewhere set `KB_BROWSER_PATH` to a Chromium executable or run
 `npx playwright install chromium`. Browser tests start a production preview with
 an isolated `/tmp/kb-suite-browser-tests` data directory. Run browser suites
-sequentially because they share that server. `test:pose` downloads the existing
-MoveNet/WASM assets and is deliberately separate from deterministic regression tests.
+sequentially because they share that server. `test:pose` uses the MoveNet and WASM
+assets included in the application build.
 
 The baseline snapshot passed build and typechecking (0 errors, 9 existing warnings).
 The 13 focused tests cover overload, invalidated frames, stopping during capture, coordinate
@@ -130,8 +132,7 @@ and counting accuracy validated, compare original and refined builds on that pho
    not estimates inferred from smaller frames.
 
 Full offline page reload/background OS execution were not expanded in this refinement;
-existing browser/platform limitations still apply. Model and WASM downloads continue
-using the existing external providers.
+existing browser/platform limitations still apply. The model and WASM assets now load from the application origin.
 
 ## Page-level performance pass (2026-09-16)
 
@@ -151,5 +152,4 @@ Run `node scripts/profile-pages.mjs` to measure initial and interaction phases s
 APIs are mocked; timings are single observations and do not measure real server latency,
 camera inference, phone battery or thermals. See [interface-refinement.md](interface-refinement.md)
 for the scope and regression coverage (40 standard browser checks, a real detector smoke
-test with simulated camera, and 18 unit tests passed). Samsung A35 sustained-use and
-real-motion recognition checks remain manual; no USB connection is available.
+test with simulated camera, and 18 unit tests passed). The live Samsung A35 test still requires physical access.

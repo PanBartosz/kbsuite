@@ -1,30 +1,33 @@
-import { buildTimeline } from './timeline'
+import { repeatCount, roundTransition, toSeconds } from './timeline'
 
-const EMPTY_TOTALS = Object.freeze({ work: 0, rest: 0, total: 0 })
-
-const durationOf = (phase: any) => {
-  const raw = phase?.durationSeconds ?? phase?.duration ?? 0
-  const seconds = Number(raw)
-  return Number.isFinite(seconds) && seconds > 0 ? seconds : 0
-}
-
+// Count intervals without expanding repeats into a full timeline with cues and labels.
+// As in buildTimeline, the last set rest depends on the boundary that follows it.
 export const computePlanTotals = (plan: any) => {
-  if (!plan || !Array.isArray(plan.rounds)) {
-    return { ...EMPTY_TOTALS }
-  }
+  if (!Array.isArray(plan?.rounds)) return { work: 0, rest: 0, total: 0 }
 
-  const derivedTimeline = buildTimeline(plan)
-  return derivedTimeline.reduce(
-    (totals, phase) => {
-      const duration = durationOf(phase)
-      totals.total += duration
-      if (phase.type === 'work') {
-        totals.work += duration
+  let work = 0
+  let rest = toSeconds(plan.preStartSeconds)
+  for (const [roundIndex, round] of plan.rounds.entries()) {
+    if (!Array.isArray(round?.sets)) continue
+    const cycles = repeatCount(round.repetitions)
+    const nextRound = roundIndex < plan.rounds.length - 1
+    rest += (cycles - 1) * toSeconds(round.restAfterSeconds)
+    if (nextRound) rest += roundTransition(round)
+
+    for (const [index, set] of round.sets.entries()) {
+      if (!set) continue
+      const reps = repeatCount(set.repetitions)
+      work += cycles * reps * toSeconds(set.workSeconds ?? set.work)
+      let breaks = cycles * (reps - 1)
+      if (index < round.sets.length - 1) {
+        breaks += cycles
+        rest += cycles * toSeconds(set.transitionSeconds ?? set.transition)
       } else {
-        totals.rest += duration
+        if (round.restAfterSeconds <= 0) breaks += cycles - 1
+        if (nextRound) breaks++
       }
-      return totals
-    },
-    { work: 0, rest: 0, total: 0 }
-  )
+      rest += breaks * toSeconds(set.restSeconds ?? set.rest)
+    }
+  }
+  return { work, rest, total: work + rest }
 }

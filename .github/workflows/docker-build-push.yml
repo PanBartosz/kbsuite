@@ -2,8 +2,12 @@ name: Build and push Docker image
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
 
 concurrency:
   group: ghcr-${{ github.ref }}
@@ -12,67 +16,98 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+          cache: npm
 
-      - name: Install deps and run checks
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-fund --no-audit
+
+      - name: Check types and run unit tests
         run: |
-          npm ci
-          npm run check -- --output human
+          npm run check -- --output human --fail-on-warnings
           npm test
-          npm run build
 
-      - name: Browser regressions
-        run: |
-          npx playwright install --with-deps chromium
-          npm run test:browser
+      - name: Prepare image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/kb-suite-app" >> "$GITHUB_ENV"
 
-      - name: Log in to GHCR
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_TOKEN }}
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Normalize registry owner (lowercase)
-        run: echo "REGISTRY_OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> $GITHUB_ENV
-
-      - name: Build image for runtime verification
-        uses: docker/build-push-action@v7
+      - name: Build the release image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
-          push: false
-          tags: |
-            ghcr.io/${{ env.REGISTRY_OWNER }}/kb-suite-app:${{ github.sha }}
-            ghcr.io/${{ env.REGISTRY_OWNER }}/kb-suite-app:latest
+          provenance: false
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
           labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=kb-suite
+          cache-to: type=gha,scope=kb-suite,mode=max,ignore-error=true
 
       - name: Verify container startup and workout storage
-        env:
-          IMAGE: ghcr.io/${{ env.REGISTRY_OWNER }}/kb-suite-app:${{ github.sha }}
         run: |
-          docker run --detach --name kb-suite-smoke --publish 127.0.0.1:4180:4173 "$IMAGE"
+          docker run --detach --name kb-suite-smoke --publish 127.0.0.1:4180:4173 "$IMAGE:$GITHUB_SHA"
           node scripts/smoke-container.mjs http://127.0.0.1:4180
 
-      - name: Publish verified image
+      - name: Browser regressions against the release image
         env:
-          IMAGE: ghcr.io/${{ env.REGISTRY_OWNER }}/kb-suite-app
-          REVISION: ${{ github.sha }}
+          KB_BROWSER_EXTERNAL: '1'
+          KB_BROWSER_PORT: '4180'
+          KB_REAL_POSE: '1'
         run: |
-          docker push "$IMAGE:$REVISION"
-          docker push "$IMAGE:latest"
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:browser -- --workers=2
 
       - name: Container logs and cleanup
         if: always()
         run: |
-          docker logs kb-suite-smoke 2>&1 || true
-          docker rm --force kb-suite-smoke || true
+          if docker container inspect kb-suite-smoke >/dev/null 2>&1; then
+            docker logs --tail 100 kb-suite-smoke
+            docker rm --force kb-suite-smoke
+          fi
+
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish and verify the tested image
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          revision="$IMAGE:$GITHUB_SHA"
+          docker push "$revision"
+          digest=$(docker buildx imagetools inspect "$revision" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect "$IMAGE@$digest" --format '{{json .Image}}' |
+            jq -e --arg sha "$GITHUB_SHA" '.config.Labels["org.opencontainers.image.revision"] == $sha'
+          printf 'Verified `%s` at `%s`\n' "$revision" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+          # Re-running an older commit must never roll back latest.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "main has advanced. Leaving latest untouched." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          docker tag "$revision" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          latest=$(docker buildx imagetools inspect "$IMAGE:latest" --format '{{.Manifest.Digest}}')
+          test "$latest" = "$digest"
+          printf 'Verified `%s` at `%s`\n' "$IMAGE:latest" "$latest" >> "$GITHUB_STEP_SUMMARY"

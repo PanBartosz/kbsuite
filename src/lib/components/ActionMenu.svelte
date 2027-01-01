@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, type Snippet } from 'svelte'
 
-  export let label = 'More'
-  export let context = ''
+  let { label = 'More', context = '', icon, children }: {
+    label?: string
+    context?: string
+    icon?: string
+    children: Snippet
+  } = $props()
   let disclosure: HTMLDetailsElement
   let trigger: HTMLElement
   let options: HTMLDivElement
@@ -28,29 +32,37 @@
     if (restoreFocus) trigger?.focus()
   }
 
-  onMount(() => {
-    const outside = (event: PointerEvent) => {
+  // History may contain hundreds of menus. Only open menus need global listeners.
+  let listeners: AbortController | undefined
+  function toggle() {
+    listeners?.abort()
+    if (!disclosure.open) return
+    listeners = new AbortController()
+    const { signal } = listeners
+    document.addEventListener('pointerdown', event => {
       if (!disclosure.contains(event.target as Node)) close()
-    }
+    }, { signal })
+    document.addEventListener('scroll', positionOptions, { capture: true, signal })
+    window.addEventListener('resize', positionOptions, { signal })
+    positionOptions()
+  }
+
+  // The native toggle event is queued. A fast Tab/Escape sequence or a
+  // selection may arrive before it, so install local handlers on mount.
+  onMount(() => {
+    const menu = disclosure
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && disclosure.open) {
+      if (event.key === 'Escape' && menu.open) {
         event.preventDefault()
         close(true)
       }
     }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('scroll', positionOptions, true)
-    window.addEventListener('resize', positionOptions)
-    disclosure.addEventListener('toggle', positionOptions)
-    disclosure.addEventListener('keydown', escape)
-    disclosure.addEventListener('click', select)
+    menu.addEventListener('keydown', escape)
+    menu.addEventListener('click', select)
     return () => {
-      document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('scroll', positionOptions, true)
-      window.removeEventListener('resize', positionOptions)
-      disclosure.removeEventListener('toggle', positionOptions)
-      disclosure.removeEventListener('keydown', escape)
-      disclosure.removeEventListener('click', select)
+      menu.removeEventListener('keydown', escape)
+      menu.removeEventListener('click', select)
+      listeners?.abort()
     }
   })
 
@@ -60,12 +72,13 @@
   }
 </script>
 
-<details class="action-menu" bind:this={disclosure}>
+<details class="action-menu" bind:this={disclosure} ontoggle={toggle}>
   <summary bind:this={trigger} aria-label={context ? `${label}: ${context}` : label}>
-    {label}<span aria-hidden="true">⌄</span>
+    {#if icon}<i class={icon} aria-hidden="true"></i>{/if}
+    {label}<i class="ri-arrow-down-s-line" aria-hidden="true"></i>
   </summary>
   <div class="action-options" bind:this={options} role="group" aria-label={context ? `Actions: ${context}` : 'More actions'}>
-    <slot />
+    {@render children()}
   </div>
 </details>
 
@@ -75,17 +88,20 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.65rem;
-    min-height: 44px;
-    padding: 0.55rem 0.8rem;
+    gap: 0.4rem;
+    min-height: var(--control-height);
+    padding: 0.4rem 0.7rem;
+    font-weight: 550;
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
-    font-size: 0.9rem;
+    font-size: 0.835rem;
     cursor: pointer;
     list-style: none;
   }
+  summary i { font-size: 1.05rem; line-height: 1; }
+  details[open] .ri-arrow-down-s-line { transform: rotate(180deg); }
   summary::-webkit-details-marker { display: none; }
   summary:hover, details[open] summary { border-color: var(--color-border-hover); }
   .action-options {
@@ -102,14 +118,14 @@
     gap: 0.25rem;
     padding: 0.4rem;
     border: 1px solid var(--color-border-hover);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     background: var(--color-surface-1);
     box-shadow: 0 10px 30px #0004;
   }
   .action-options :global(button), .action-options :global(a) {
     display: block;
     width: 100%;
-    min-height: 44px;
+    min-height: var(--control-height);
     padding: 0.6rem 0.75rem;
     margin: 0;
     text-align: left;
@@ -118,7 +134,7 @@
     border-radius: 8px;
     background: transparent;
     color: var(--color-text-primary);
-    font-size: 0.9rem;
+    font-size: 0.835rem;
     font-weight: 500;
     cursor: pointer;
   }

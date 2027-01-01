@@ -1,3 +1,4 @@
+import { completedSets, workoutTotals } from './totals'
 import { buildWorkoutSummary, type CompletedSetLike, type SummaryBlock } from './workoutSummary'
 import { categorizeExercise } from '$lib/timer/lib/exerciseCategorizer'
 
@@ -74,54 +75,22 @@ const closeness = (a: number, b: number) => {
   return Math.max(0, 1 - diff / max)
 }
 
-const computeTotals = (sets: CompletedSetLike[] = []): Totals => {
-  let tonnage = 0
-  let weightCount = 0
-  let weightSum = 0
-  const filtered = sets.filter(Boolean)
-  const totalReps = filtered.reduce((sum, s) => sum + (Number(s.reps) || 0), 0)
-  const totalWorkSeconds = filtered.reduce(
-    (sum, s) => sum + ((s.type && s.type !== 'work') ? 0 : Number(s.duration_s) || 0),
-    0
-  )
-  const totalSets = filtered.filter((s) => !s.type || s.type === 'work').length
-
-  filtered.forEach((s) => {
-    const isWork = !s.type || s.type === 'work'
-    if (!isWork) return
-    const reps = Number(s.reps) || 0
-    const weight = Number(s.weight) || 0
-    if (reps && weight) {
-      tonnage += reps * weight
-      weightCount += 1
-      weightSum += weight
-    }
-  })
-
-  return {
-    totalReps,
-    totalWorkSeconds,
-    totalSets,
-    tonnage,
-    avgWeight: weightCount ? weightSum / weightCount : null
-  }
-}
-
 export const buildFingerprint = (item: CompletedWorkoutLike): WorkoutFingerprint => {
   const sets = (item.sets ?? []).filter(Boolean)
   const summary = buildWorkoutSummary(sets)
-  const totals = computeTotals(sets)
+  const totals = workoutTotals(sets)
   const titleTokens = new Set(tokenize(item.title))
   const labels = new Set<string>()
   const categories = new Set<string>()
   const summaryKeys = new Set<string>()
   const summaryLabels = new Set<string>()
   sets.forEach((s) => {
+    if (!completedSets(s)) return
     const round = normalizeLabel(s.round_label)
     const label = normalizeLabel(s.set_label)
     if (round) labels.add(round)
     if (label) labels.add(label)
-    categorizeExercise(s.set_label, s.round_label).forEach((c) => categories.add(c))
+    categorizeExercise(s.set_label, s.prescription ? null : s.round_label).forEach((c) => categories.add(c))
   })
   summary.blocks.forEach((block) => {
     block.items.forEach((it) => {

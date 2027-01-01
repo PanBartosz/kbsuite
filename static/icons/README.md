@@ -1,12 +1,12 @@
 # App Icons
 
-This folder is a placeholder for PWA icons referenced in `manifest.webmanifest`.
+The PWA icons are rendered from `icon-base.svg`. The white margin keeps the mark inside the maskable safe area.
 
-- `icon-192.png` – 192×192 PNG
-- `icon-512.png` – 512×512 PNG
-- `maskable-icon-512.png` – 512×512 PNG with safe padding for maskable displays
-
-Replace these placeholders with final artwork before releasing.
+```sh
+rsvg-convert -w 192 -h 192 icon-base.svg -o icon-192.png
+rsvg-convert -w 512 -h 512 icon-base.svg -o icon-512.png
+cp icon-512.png maskable-icon-512.png
+```
 
 `remixicon.css` and `remixicon.woff2` are Remix Icon v4.2.0, released under
 the Apache License 2.0. Source: https://github.com/Remix-Design/RemixIcon

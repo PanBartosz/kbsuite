@@ -1,0 +1,4 @@
+MoveNet SinglePose Lightning, TensorFlow.js version 4
+Copyright Google, distributed under the Apache License, Version 2.0.
+https://www.kaggle.com/models/google/movenet/tfJs/singlepose-lightning/4
+Unmodified TFJS graph and weight shards from https://tfhub.dev/google/tfjs-model/movenet/singlepose/lightning/4

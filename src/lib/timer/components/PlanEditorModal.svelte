@@ -1,35 +1,49 @@
 <script>
-  import { createEventDispatcher } from 'svelte'
   import { modal } from '$lib/actions/modal'
 
-  export let open = false
-  export let title = ''
-  export let description = ''
-  export let preStartSeconds = 0
-  export let preStartLabel = ''
+  /**
+   * @typedef {Object} Props
+   * @property {() => void} [onClose]
+   * @property {(value: import("../lib/editorTypes").PlanEdit) => void} [onSave]
+   * @property {boolean} [open]
+   * @property {string} [title]
+   * @property {string} [description]
+   * @property {number} [preStartSeconds]
+   * @property {string} [preStartLabel]
+   */
 
-  const dispatch = createEventDispatcher()
+  /** @type {Props} */
+  let {
+    onClose, onSave,
+    open = false,
+    title = '',
+    description = '',
+    preStartSeconds = 0,
+    preStartLabel = ''
+  } = $props();
 
-  let titleInput = ''
-  let descriptionInput = ''
-  let preStartSecondsInput = 0
-  let preStartLabelInput = ''
-  let lastKey = null
+  let titleInput = $state('')
+  let descriptionInput = $state('')
+  let preStartSecondsInput = $state(0)
+  let preStartLabelInput = $state('')
+  let lastKey = $state(null)
 
-  $: if (open) {
-    const key = `${title}-${preStartSeconds}-${preStartLabel}`
-    if (key !== lastKey) {
-      titleInput = title ?? ''
-      descriptionInput = description ?? ''
-      preStartSecondsInput = preStartSeconds ?? 0
-      preStartLabelInput = preStartLabel ?? ''
-      lastKey = key
+  $effect(() => {
+    if (open) {
+      const key = `${title}-${preStartSeconds}-${preStartLabel}`
+      if (key !== lastKey) {
+        titleInput = title ?? ''
+        descriptionInput = description ?? ''
+        preStartSecondsInput = preStartSeconds ?? 0
+        preStartLabelInput = preStartLabel ?? ''
+        lastKey = key
+      }
+    } else if (lastKey !== null) {
+      lastKey = null
     }
-  } else if (lastKey !== null) {
-    lastKey = null
-  }
+  })
 
-  const close = () => dispatch('close')
+  const close = () => onClose?.()
 
   const toSeconds = (value) => {
     const numeric = Number(value)
@@ -38,7 +52,7 @@
 
   const handleSubmit = (event) => {
     event?.preventDefault()
-    dispatch('save', {
+    onSave?.({
       values: {
         title: titleInput?.trim() || 'Untitled session',
         description: descriptionInput?.trim() ?? '',
@@ -61,15 +75,16 @@
     class="modal-backdrop"
     role="dialog"
     aria-modal="true"
+    aria-label="Edit workout plan"
     tabindex="-1"
-    on:click={handleBackdropClick}
-    on:keydown={(event) => {
+    onclick={handleBackdropClick}
+    onkeydown={(event) => {
       if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault()
         close()
       }
     }}
-    use:modal={{ onClose: close }}
+    {@attach modal(() => ({ onClose: close }))}
   >
     <section class="modal" role="document">
       <header class="modal__header">
@@ -77,10 +92,10 @@
           <p class="modal__eyebrow">Session info</p>
           <h2>Edit workout details</h2>
         </div>
-        <button type="button" class="modal__close" on:click={close} aria-label="Close">×</button>
+        <button type="button" class="modal__close" onclick={close} aria-label="Close">×</button>
       </header>
       <div class="modal__content">
-        <form class="form" on:submit|preventDefault={handleSubmit}>
+        <form class="form" onsubmit={(event) => { event.preventDefault(); handleSubmit() }}>
           <label>
             <span>Title</span>
             <input
@@ -118,7 +133,7 @@
             </label>
           </div>
           <div class="modal__actions">
-            <button class="secondary" type="button" on:click={close}>Cancel</button>
+            <button class="secondary" type="button" onclick={close}>Cancel</button>
             <button class="primary" type="submit">Save session</button>
           </div>
         </form>
@@ -142,7 +157,7 @@
   .modal {
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     max-width: min(640px, 100%);
     width: 100%;
     display: flex;
@@ -209,7 +224,7 @@
 
   input,
   textarea {
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -245,7 +260,7 @@
   .modal button.primary {
     background: var(--color-accent);
     border: 1px solid var(--color-accent);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     color: var(--color-surface-deeper);
     font-weight: 600;
     padding: 0.7rem 1.4rem;
@@ -267,7 +282,7 @@
     background: var(--color-surface-1);
     color: var(--color-text-primary);
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     font-weight: 600;
     padding: 0.7rem 1.5rem;
     cursor: pointer;

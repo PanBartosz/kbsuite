@@ -59,6 +59,19 @@ export const GET = async ({ cookies, url }) => {
       .prepare('SELECT * FROM planned_workouts WHERE user_id = ? ORDER BY planned_for ASC LIMIT 500')
       .all(session.userId)
   }
+  if (url.searchParams.get('training') === '1') {
+    // Movement hints are enough for scheduling. Keep private notes and full sources out.
+    const hint = (s: any) => ({ label: s?.label, movementId: s?.movementId })
+    const items = rows.map(row => {
+      const { id, planned_for, title, plan_json } = serializePlanned(row)
+      const rounds = Array.isArray(plan_json?.rounds) ? plan_json.rounds.map((r: any) => ({
+        sets: Array.isArray(r?.sets) ? r.sets.flatMap((s: any) =>
+          Array.isArray(s?.tasks) ? [...(s.movementId ? [hint(s)] : []), ...s.tasks.map(hint)] : [hint(s)]) : []
+      })) : []
+      return { id, title, planned_for, plan_json: { rounds } }
+    })
+    return json({ items, userId: session.userId }, { headers: { 'cache-control':'private, no-store' } })
+  }
   return json({ items: rows.map(serializePlanned) })
 }
 
@@ -72,6 +85,9 @@ export const POST = async ({ request, cookies }) => {
     maxAge: 60 * 60 * 24 * 365
   })
   const body = await request.json().catch(() => ({}))
+  if (body?.expectedUserId && session.userId !== body.expectedUserId) {
+    return json({ error: 'Account changed. Reload the page.' }, { status: 409 })
+  }
   const { id, title, plannedFor, yaml_source, notes, tags } = body ?? {}
   const planned_for = Number(plannedFor) || null
   if (!planned_for) return json({ error: 'plannedFor required' }, { status: 400 })
@@ -85,12 +101,15 @@ export const POST = async ({ request, cookies }) => {
   const planId = requestedId ?? crypto.randomUUID()
 
   const existing = db
-    .prepare('SELECT user_id FROM planned_workouts WHERE id = ?')
-    .get(planId) as { user_id: string } | undefined
+    .prepare('SELECT user_id, updated_at FROM planned_workouts WHERE id = ?')
+    .get(planId) as { user_id: string, updated_at: number } | undefined
   if (existing && existing.user_id !== session.userId) {
     return json({ error: 'Not found' }, { status: 404 })
   }
 
+  if (body?.expectedUpdatedAt !== undefined && (!existing || body.expectedUpdatedAt !== existing.updated_at)) {
+    return json({ error: 'The saved plan has changed. Reopen it or save a separate copy.' }, { status: 409 })
+  }
   if (existing) {
     db.prepare(
       `UPDATE planned_workouts
@@ -109,7 +128,7 @@ export const POST = async ({ request, cookies }) => {
       planJson ? JSON.stringify(planJson) : null,
       notes ?? '',
       JSON.stringify(tagList),
-      now,
+      Math.max(now, existing.updated_at + 1),
       planId,
       session.userId
     )

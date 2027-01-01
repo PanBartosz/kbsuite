@@ -1,9 +1,17 @@
 <script lang="ts">
-  export let totals: { work: number; rest: number; total: number } = { work: 0, rest: 0, total: 0 }
-  export let roundCount = 0
-  export let variant: 'default' | 'mini' = 'default'
+  interface Props {
+    totals?: { work: number; rest: number; total: number };
+    roundCount?: number;
+    variant?: 'default' | 'mini' | 'compact';
+  }
+
+  let { totals = { work: 0, rest: 0, total: 0 }, roundCount = 0, variant = 'default' }: Props = $props();
 
   const formatDuration = (seconds?: number | null) => {
+    if (variant === 'compact') {
+      const t = Math.max(0, Math.round(Number(seconds) || 0))
+      return Math.floor(t/60) + ':' + String(t%60).padStart(2,'0')
+    }
     const safe = Number(seconds)
     if (!Number.isFinite(safe) || safe <= 0) return '0s'
     const mins = Math.floor(safe / 60)
@@ -13,7 +21,7 @@
   }
 </script>
 
-<section class={`overview ${variant === 'mini' ? 'mini' : ''}`}>
+<section class={['overview',variant]}>
   <h3>Session overview</h3>
   <div class="overview__grid">
     <div class="overview__item">
@@ -37,6 +45,7 @@
 
 <style>
   .overview {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -54,33 +63,28 @@
   }
   .overview__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 0.65rem;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .75rem;
   }
-  .overview.mini .overview__grid {
-    gap: 0.45rem;
+  @container (max-width: 430px) {
+    .overview__grid { grid-template-columns: 1fr 1fr; }
   }
   .overview__item {
-    border: 1px solid var(--color-border, #1f2a40);
-    border-radius: 10px;
-    padding: 0.65rem 0.75rem;
-    background: color-mix(in srgb, var(--color-surface-1, #0d1628) 60%, transparent);
-  }
-  .overview.mini .overview__item {
-    padding: 0.5rem 0.65rem;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--color-surface-1, #0d1628) 45%, transparent);
+    padding: .35rem 0;
+    font-variant-numeric: tabular-nums;
   }
   .overview__item span {
-    color: var(--color-text-muted, #94a3b8);
-    font-size: 0.9rem;
-  }
-  .overview.mini .overview__item span {
-    font-size: 0.85rem;
+    color: var(--color-text-secondary);
+    font-size: .82rem;
   }
   .overview__item strong {
     display: block;
     font-size: 1.2rem;
+  }
+  @container (min-width: 290px) and (max-width: 430px) {
+    .compact .overview__grid { grid-template-columns: repeat(4, minmax(0,1fr)); gap: .3rem; }
+    .compact .overview__item span { font-size: .73rem; white-space: nowrap; }
+    .compact .overview__item strong { font-size: 1.15rem; }
   }
   .overview.mini .overview__item strong {
     font-size: 1.05rem;

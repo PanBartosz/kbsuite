@@ -25,9 +25,11 @@ export interface FrameSignals {
   hipAngle: number
   confidence: number
   hands: HandSignal[]
+  overhead?: boolean
+  wristSpan?: number
 }
 
-type NamedKeypoints = Record<string, Keypoint | undefined>
+export type NamedKeypoints = Record<string, Keypoint | undefined>
 
 const distance = (a?: Keypoint, b?: Keypoint) => {
   if (!a || !b) return 0
@@ -38,16 +40,16 @@ const distance = (a?: Keypoint, b?: Keypoint) => {
 
 const angleDeg = (a?: Keypoint, b?: Keypoint, c?: Keypoint) => {
   if (!a || !b || !c) return NaN
-  const ab = { x: a.x - b.x, y: a.y - b.y }
-  const cb = { x: c.x - b.x, y: c.y - b.y }
-  const dot = ab.x * cb.x + ab.y * cb.y
-  const mag = Math.sqrt((ab.x * ab.x + ab.y * ab.y) * (cb.x * cb.x + cb.y * cb.y))
+  const ax = a.x - b.x, ay = a.y - b.y
+  const cx = c.x - b.x, cy = c.y - b.y
+  const dot = ax * cx + ay * cy
+  const mag = Math.sqrt((ax * ax + ay * ay) * (cx * cx + cy * cy))
   if (!mag) return NaN
   const cos = Math.min(1, Math.max(-1, dot / mag))
   return (Math.acos(cos) * 180) / Math.PI
 }
 
-const byName = (pose: Pose): NamedKeypoints => {
+export const indexKeypoints = (pose: Pose): NamedKeypoints => {
   const map: NamedKeypoints = {}
   for (const kp of pose.keypoints) {
     if (kp.name) map[kp.name] = kp
@@ -60,7 +62,7 @@ export const extractMotionSignals = (
   handMode: HandMode = 'auto',
   forcedHand?: 'left' | 'right' | 'both'
 ): MotionSignals => {
-  const named = byName(pose)
+  const named = indexKeypoints(pose)
   const leftHip = named['left_hip']
   const rightHip = named['right_hip']
   const leftShoulder = named['left_shoulder']
@@ -123,60 +125,55 @@ export const extractMotionSignals = (
   }
 }
 
-export const extractFrameSignals = (pose: Pose, coordinateScale = 1): FrameSignals => {
-  const named = byName(pose)
-  const leftHip = named['left_hip']
-  const rightHip = named['right_hip']
-  const leftShoulder = named['left_shoulder']
-  const rightShoulder = named['right_shoulder']
-  const leftKnee = named['left_knee']
-  const rightKnee = named['right_knee']
-  const leftWrist = named['left_wrist']
-  const rightWrist = named['right_wrist']
-  const leftElbow = named['left_elbow']
-  const rightElbow = named['right_elbow']
-  const nose = named['nose']
-  const leftEye = named['left_eye']
-  const rightEye = named['right_eye']
+const mean = (a?: number, b?: number) =>
+  a == null ? b ?? NaN : b == null ? a : (a + b) / 2
 
-  const torsoLeft = distance(leftShoulder, leftHip)
-  const torsoRight = distance(rightShoulder, rightHip)
-  const torso = Math.max(10 * coordinateScale, (torsoLeft + torsoRight) / 2)
+export const extractFrameSignals = (
+  pose: Pose,
+  coordinateScale = 1,
+  named = indexKeypoints(pose)
+): FrameSignals => {
+  const { left_hip: lh, right_hip: rh, left_shoulder: ls, right_shoulder: rs } = named
+  const torso = Math.max(10 * coordinateScale, (distance(ls, lh) + distance(rs, rh)) / 2)
+  const hipY = mean(lh?.y, rh?.y)
+  const shoulderY = mean(ls?.y, rs?.y)
+  const headY = mean(named.nose?.y, averageEyesY(named))
+  const { left_wrist: lw, right_wrist: rw } = named
+  const shoulderScore = averageScore(ls, rs)
+  const leftAngle = angleDeg(ls, lh, named.left_knee)
+  const rightAngle = angleDeg(rs, rh, named.right_knee)
+  const hipAngle = Number.isFinite(leftAngle)
+    ? Number.isFinite(rightAngle) ? (leftAngle + rightAngle) / 2 : leftAngle
+    : rightAngle
 
-  const hips = averagePoint(leftHip, rightHip)
-  const shoulders = averagePoint(leftShoulder, rightShoulder)
-  const head = averagePoint(nose, averagePoint(leftEye, rightEye))
-  const shoulderScore = averageScore(leftShoulder, rightShoulder)
-  const hipScore = averageScore(leftHip, rightHip)
-
-  const hipAngleLeft = angleDeg(leftShoulder, leftHip, leftKnee)
-  const hipAngleRight = angleDeg(rightShoulder, rightHip, rightKnee)
-  const hipAngles = [hipAngleLeft, hipAngleRight].filter((v) => Number.isFinite(v))
-  const hipAngle = hipAngles.length ? hipAngles.reduce((a, b) => a + b, 0) / hipAngles.length : NaN
-
-  const makeHand = (side: 'left' | 'right'): HandSignal => {
-    const wrist = side === 'left' ? leftWrist : rightWrist
-    const elbow = side === 'left' ? leftElbow : rightElbow
-    const shoulder = side === 'left' ? leftShoulder : rightShoulder
-    const handPoint = wrist ?? elbow ?? shoulder
-    const handHeightHip = handPoint && hips ? -(handPoint.y - hips.y) / torso : NaN
-    const handAboveShoulder = handPoint && shoulders ? (shoulders.y - handPoint.y) / torso : NaN
-    const handAboveHead = handPoint && head ? (head.y - handPoint.y) / torso : NaN
-    let elbowAngle = angleDeg(shoulder, elbow, wrist)
-    // If wrist is missing but shoulder+elbow are present, assume extended arm.
-    if (!Number.isFinite(elbowAngle) && shoulder && elbow) {
-      elbowAngle = 180
+  function hand(side: HandSignal['side'], shoulder?: Keypoint, elbow?: Keypoint, wrist?: Keypoint): HandSignal {
+    const point = wrist ?? elbow ?? shoulder
+    const y = point?.y ?? NaN
+    const angle = angleDeg(shoulder, elbow, wrist)
+    return {
+      side,
+      handHeightHip: (hipY - y) / torso,
+      handAboveShoulder: (shoulderY - y) / torso,
+      handAboveHead: (headY - y) / torso,
+      elbowAngle: !Number.isFinite(angle) && shoulder && elbow ? 180 : angle,
+      // A clearly visible shoulder alone says nothing about a noisy wrist.
+      confidence: Math.min(shoulderScore, wrist?.score ?? 0)
     }
-    const handScore = Math.max(wrist?.score ?? 0, elbow?.score ?? 0, shoulder?.score ?? 0)
-    // Per-hand confidence: be lenient on hips; rely on hand + shoulder visibility.
-    const confidence = Math.min(handScore, shoulderScore)
-    return { side, handHeightHip, handAboveShoulder, handAboveHead, elbowAngle, confidence }
   }
 
-  const hands: HandSignal[] = [makeHand('left'), makeHand('right')]
-  const confidence = Math.min(hipScore, shoulderScore)
+  return {
+    hipAngle,
+    confidence: Math.min(averageScore(lh, rh), shoulderScore),
+    wristSpan: lw && rw ? Math.abs(lw.x - rw.x) / torso : 0,
+    hands: [
+      hand('left', ls, named.left_elbow, named.left_wrist),
+      hand('right', rs, named.right_elbow, named.right_wrist)
+    ]
+  }
+}
 
-  return { hipAngle, confidence, hands }
+function averageEyesY(named: NamedKeypoints) {
+  if (named.left_eye || named.right_eye) return mean(named.left_eye?.y, named.right_eye?.y)
 }
 
 const averagePoint = (a?: Keypoint, b?: Keypoint): Keypoint | undefined => {
@@ -192,10 +189,7 @@ const averagePoint = (a?: Keypoint, b?: Keypoint): Keypoint | undefined => {
   }
 }
 
-const averageScore = (a?: Keypoint, b?: Keypoint) => {
-  const scores = [a?.score, b?.score].filter((v) => typeof v === 'number') as number[]
-  return scores.length ? scores.reduce((p, n) => p + n, 0) / scores.length : 0
-}
+const averageScore = (a?: Keypoint, b?: Keypoint) => mean(a?.score, b?.score) || 0
 
 export const resetHandSelection = () => {
   // no-op placeholder for future sticky reset

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { computePlanTotals } from '$lib/timer/lib/planTotals'
   import ActionMenu from '$lib/components/ActionMenu.svelte'
   import { formatDateTime } from '$lib/format/date'
   import { pushToast } from '$lib/stores/toasts'
@@ -10,47 +11,36 @@
     name: string
     description?: string
     yaml_source?: string
+    plan_json?: { wod?: { version?: number } }
     updated_at?: number
     is_template?: boolean
     owner_id?: string | null
   }
 
-  let workouts: Workout[] = []
-  let loading = false
-  let error = ''
-  let confirmDeleteName = ''
-  let confirmDeleteId: string | null = null
-  let deleteError = ''
-  let deleteStatus = ''
-  let searchTerm = ''
-  let filterMode: 'all' | 'mine' | 'templates' = 'all'
-  let visibleWorkouts: Workout[] = []
+  let workouts: Workout[] = $state([])
+  let loading = $state(false)
+  let error = $state('')
+  let confirmDeleteName = $state('')
+  let confirmDeleteId: string | null = $state(null)
+  let deleteError = $state('')
+  let deleteStatus = $state('')
+  let searchTerm = $state('')
+  let filterMode: 'all' | 'mine' | 'templates' = $state('all')
+  let indexedWorkouts = $derived(workouts.map((workout) => ({
+    ...workout,
+    searchText: [workout.name, workout.description].join(' ').toLowerCase(),
+    duration: computePlanTotals(workout.plan_json).total
+  })).sort((a, b) => (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0)
+    || (a.name ?? '').localeCompare(b.name ?? '')))
 
-  const normalize = (value?: string | null) => (value ?? '').toString().toLowerCase().trim()
+  let tokens = $derived(searchTerm.toLowerCase().trim().split(/\s+/))
+  let visibleWorkouts = $derived(indexedWorkouts.filter((workout) =>
+    (filterMode === 'all' || !!workout.is_template === (filterMode === 'templates')) &&
+    tokens.every((token) => workout.searchText.includes(token))
+  ))
 
-  const matchesSearch = (workout: Workout, term: string) => {
-    const q = normalize(term)
-    if (!q) return true
-    const haystack = [workout.name, workout.description ?? ''].map(normalize).join(' ')
-    return q
-      .split(/\s+/)
-      .filter(Boolean)
-      .every((token) => haystack.includes(token))
-  }
-
-  $: visibleWorkouts = workouts
-    .filter((w) => matchesSearch(w, searchTerm))
-    .filter((w) => {
-      if (filterMode === 'templates') return !!w.is_template
-      if (filterMode === 'mine') return !w.is_template
-      return true
-    })
-    .sort((a, b) => {
-      const aTs = Number(a.updated_at) || 0
-      const bTs = Number(b.updated_at) || 0
-      if (aTs !== bTs) return bTs - aTs
-      return (a.name ?? '').localeCompare(b.name ?? '')
-    })
+  const durationLabel = (s: number) => [Math.floor(s / 60) ? `${Math.floor(s / 60)} min` : '',
+    s % 60 ? `${Math.round(s % 60)} s` : ''].filter(Boolean).join(' ')
 
   const loadWorkouts = async () => {
     loading = true
@@ -129,7 +119,8 @@
 
 <div class="workouts-page">
   <header class="route-heading">
-    <div><p class="eyebrow">Your library</p><h1>Workouts</h1><p class="route-description">Pick a favourite or try a ready-to-use session.</p></div>
+    <h1>Workouts</h1>
+    <a class="wod-entry" href="/wod"><i class="ri-equalizer-line" aria-hidden="true"></i>Build WOD</a>
   </header>
 
   {#if loading}
@@ -140,30 +131,33 @@
     <p>No workouts found yet.</p>
   {:else}
     <div class="toolbar">
-      <input
+      <label class="search">
+        <i class="ri-search-line" aria-hidden="true"></i>
+        <input
         type="search"
         aria-label="Search workouts"
         placeholder="Search workouts…"
         bind:value={searchTerm}
         autocomplete="off"
-      />
+        />
+      </label>
       <div class="segmented" role="group" aria-label="Workout filters">
-        <button class:active={filterMode === 'all'} aria-pressed={filterMode === 'all'} type="button" on:click={() => (filterMode = 'all')}>
+        <button class={{ active: filterMode === 'all' }} aria-pressed={filterMode === 'all'} type="button" onclick={() => (filterMode = 'all')}>
           All
         </button>
         <button
-          class:active={filterMode === 'mine'}
+          class={{ active: filterMode === 'mine' }}
           aria-pressed={filterMode === 'mine'}
           type="button"
-          on:click={() => (filterMode = 'mine')}
+          onclick={() => (filterMode = 'mine')}
         >
           Mine
         </button>
         <button
-          class:active={filterMode === 'templates'}
+          class={{ active: filterMode === 'templates' }}
           aria-pressed={filterMode === 'templates'}
           type="button"
-          on:click={() => (filterMode = 'templates')}
+          onclick={() => (filterMode = 'templates')}
         >
           Templates
         </button>
@@ -172,10 +166,10 @@
     </div>
 
     {#if visibleWorkouts.length === 0}
-      <div class="empty-state"><h2>No matching workouts</h2><p>Try another search or show the full library.</p><button class="ghost" on:click={() => { searchTerm = ''; filterMode = 'all' }}>Clear filters</button></div>
+      <div class="empty-state"><h2>No matching workouts</h2><p>Try another search or show the full library.</p><button class="ghost" onclick={() => { searchTerm = ''; filterMode = 'all' }}>Clear filters</button></div>
     {:else}
     <div class="list">
-      {#each visibleWorkouts as workout}
+      {#each visibleWorkouts as workout (workout.id)}
         <article class="card">
           <div class="meta">
             <div class="title-row">
@@ -187,17 +181,23 @@
             {#if workout.description}
               <p class="muted">{workout.description}</p>
             {/if}
-            {#if workout.updated_at}
-              <p class="muted small">Updated {formatDateTime(workout.updated_at)}</p>
-            {/if}
+            <div class="muted small details">
+              {#if workout.duration}
+                <span><i class="ri-time-line" aria-hidden="true"></i> {durationLabel(workout.duration)}</span>
+              {/if}
+              {#if workout.updated_at}<span>Updated {formatDateTime(workout.updated_at)}</span>{/if}
+            </div>
           </div>
           <div class="actions">
-            <button class="primary" on:click={() => startInTimer(workout.id)}>Start workout</button>
-            <button class="ghost" on:click={() => startInBigPicture(workout.id)}>Big Picture</button>
+            <button class="primary" onclick={() => startInTimer(workout.id)}><i class="ri-play-fill" aria-hidden="true"></i> Start workout</button>
+            <button class="ghost" onclick={() => startInBigPicture(workout.id)}><i class="ri-layout-right-line" aria-hidden="true"></i> Big Picture</button>
             <ActionMenu context={workout.name}>
-              <button type="button" on:click={() => copyYaml(workout.yaml_source)}>Copy YAML</button>
+              {#if workout.plan_json?.wod}
+                <a href={'/wod?workout=' + encodeURIComponent(workout.id)}>Adapt WOD</a>
+              {/if}
+              <button type="button" onclick={() => copyYaml(workout.yaml_source)}>Copy YAML</button>
               {#if !workout.is_template}
-                <button class="danger" type="button" on:click={() => requestDeleteWorkout(workout.id)}>Delete</button>
+                <button class="danger" type="button" onclick={() => requestDeleteWorkout(workout.id)}>Delete</button>
               {/if}
             </ActionMenu>
           </div>
@@ -213,24 +213,24 @@
       role="button"
       tabindex="0"
       aria-label="Close modal"
-      on:click={closeDeleteConfirm}
-      on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeDeleteConfirm()}
+      onclick={closeDeleteConfirm}
+      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeDeleteConfirm()}
     ></div>
-    <div class="confirm-modal" use:modal={{ onClose: closeDeleteConfirm }}>
+    <div class="confirm-modal" role="dialog" aria-modal="true" aria-label="Delete workout" {@attach modal(() => ({ onClose: closeDeleteConfirm }))}>
       <p>Delete this workout?</p>
       {#if confirmDeleteName}<p class="muted small">{confirmDeleteName}</p>{/if}
       {#if deleteError}<p class="error small">{deleteError}</p>{/if}
       <div class="actions">
         <button
           class="ghost"
-          on:click={closeDeleteConfirm}
+          onclick={closeDeleteConfirm}
         >
           Cancel
         </button>
         <button
           class="danger"
           disabled={deleteStatus === 'Deleting…'}
-          on:click={() => confirmDeleteId && deleteWorkout(confirmDeleteId)}
+          onclick={() => confirmDeleteId && deleteWorkout(confirmDeleteId)}
         >
           {deleteStatus || 'Delete'}
         </button>
@@ -255,25 +255,34 @@
     align-items: center;
     flex-wrap: wrap;
   }
-  .toolbar input[type='search'] {
+  .search {
+    display: flex;
+    align-items: center;
+    position: relative;
     flex: 1;
     min-width: min(280px, 100%);
-    border-radius: 12px;
+  }
+  .search i { position: absolute; left: .85rem; color: var(--color-text-muted); }
+  .toolbar input[type='search'] {
+    width: 100%;
+    min-height: calc(var(--control-height) + 2px);
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-2);
     color: var(--color-text-primary);
-    padding: 0.7rem 0.85rem;
-    font-size: 1rem;
+    padding: .5rem .85rem .5rem 2.45rem;
+    font-size: .95rem;
   }
   .segmented {
     display: inline-flex;
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     overflow: hidden;
     background: var(--color-surface-2);
   }
   .segmented button {
     border: none;
+    border-radius: 0;
     border-right: 1px solid var(--color-border);
     background: transparent;
     padding: 0.55rem 0.75rem;
@@ -296,13 +305,13 @@
   .list {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-  }
-  .card {
+    background: var(--color-surface-1);
     border: 1px solid var(--color-border);
-    border-radius: 14px;
-    padding: 0.9rem;
-    background: var(--color-surface-2);
+    border-radius: var(--radius-card);
+  }
+  .card + .card { border-top: 1px solid var(--color-border); }
+  .card {
+    padding: 1rem 1.15rem;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0.75rem;
@@ -315,17 +324,22 @@
     gap: 0.5rem;
   }
   .badge {
-    padding: 0.2rem 0.5rem;
-    border-radius: 10px;
-    border: 1px solid var(--color-border);
-    font-size: 0.85rem;
+    padding: .12rem .4rem;
+    border-radius: 4px;
+    background: var(--color-surface-3);
+    font-size: .74rem;
+    font-weight: 550;
+    color: var(--color-text-secondary);
   }
+  .details { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+  .details span:first-child:not(:only-child) { color: var(--color-text-secondary); }
   .muted {
     color: var(--color-text-muted);
-    margin: 0.2rem 0;
+    margin: 0;
+    font-size: .92rem;
   }
   .muted.small {
-    font-size: 0.85rem;
+    font-size: .79rem;
   }
   .meta {
     display: flex;
@@ -342,9 +356,9 @@
   h3 { margin: 0; }
   .meta { min-width: 0; overflow-wrap: anywhere; }
   button {
-    min-height: 44px;
+    min-height: var(--control-height);
     padding: 0.45rem 0.8rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -388,7 +402,7 @@
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
     padding: 1rem;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     min-width: 280px;
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
   }
@@ -401,13 +415,18 @@
 
   @media (max-width: 780px) {
     .card {
-      grid-template-columns: 1fr;
+      padding: .9rem;
+      grid-template-columns: minmax(0, 1fr);
     }
     .actions {
       width: 100%;
       justify-content: flex-start;
       gap: 0.5rem;
     }
+    .card .actions { gap: .35rem; }
+    .card .actions button { padding-inline: .5rem; }
+    .card .actions button i { display: none; }
+    .toolbar input[type='search'] { font-size: 1rem; }
     button {
       width: auto;
       min-width: 44px;

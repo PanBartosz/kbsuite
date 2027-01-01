@@ -1,8 +1,8 @@
 <script lang="ts">
   import { effectiveMode, rpm, runState } from '$lib/counter/stores/session'
 
-  $: display =
-    $runState !== 'running' || $effectiveMode === 'disabled' || $rpm === null ? '—' : String($rpm)
+  let display =
+    $derived($runState !== 'running' || $effectiveMode === 'disabled' || $rpm === null ? '—' : String($rpm))
 </script>
 
 <div class="rpm-badge" aria-label="Repetitions per minute">
@@ -23,7 +23,7 @@
         var(--color-success) 45%,
         var(--hud-surface-border, var(--color-border))
       );
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 0.55rem;
     color: var(--color-text-primary);
     backdrop-filter: blur(var(--hud-blur, 0px));

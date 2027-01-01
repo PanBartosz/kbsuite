@@ -45,6 +45,12 @@ const initDb = () => {
       updated_at INTEGER NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS wod_profiles (
+      user_id TEXT PRIMARY KEY,
+      data TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS workouts (
       id TEXT PRIMARY KEY,
       owner_id TEXT,
@@ -69,6 +75,11 @@ const initDb = () => {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
       FOREIGN KEY (workout_id) REFERENCES workouts(id) ON DELETE SET NULL
     );
+    CREATE TABLE IF NOT EXISTS completed_wods (
+      completed_workout_id TEXT PRIMARY KEY,
+      yaml_source TEXT NOT NULL,
+      FOREIGN KEY (completed_workout_id) REFERENCES completed_workouts(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS completed_sets (
       id TEXT PRIMARY KEY,
       completed_workout_id TEXT NOT NULL,
@@ -81,6 +92,7 @@ const initDb = () => {
       duration_s REAL,
       type TEXT,
       auto_filled INTEGER,
+      prescription_json TEXT,
       FOREIGN KEY (completed_workout_id) REFERENCES completed_workouts(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_workouts_owner ON workouts(owner_id);
@@ -128,6 +140,9 @@ const migrateCompletedSets = () => {
   const database = db!
   const columns = database.prepare('PRAGMA table_info(completed_sets)').all() as { name: string }[]
   const names = new Set(columns.map((c) => c.name))
+  if (!names.has('prescription_json')) {
+    database.prepare('ALTER TABLE completed_sets ADD COLUMN prescription_json TEXT').run()
+  }
   if (!names.has('duration_s')) {
     database.prepare('ALTER TABLE completed_sets ADD COLUMN duration_s REAL').run()
   }
@@ -378,20 +393,38 @@ export const serializeInvite = (row: any) => ({
   recipient_username: row.recipient_username ?? null
 })
 
-export const createUserWithPassword = (username: string, password: string) => {
+export class GuestChanged extends Error {
+  constructor() { super('The current guest session changed. Reload before registering.') }
+}
+
+export const registerWithPassword = (username: string, password: string, guest?: { id: string, token?: string }) => {
   const db = getDb()
-  const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username)
-  if (existing) {
-    throw new Error('Username already taken')
-  }
-  const id = crypto.randomUUID()
   const salt = crypto.randomBytes(16).toString('hex')
   const passwordHash = hashPassword(password, salt)
-  db.prepare(
-    `INSERT INTO users (id, username, password_hash, salt, is_anonymous, created_at)
-     VALUES (?, ?, ?, ?, 0, ?)`
-  ).run(id, username, passwordHash, salt, Date.now())
-  return id
+  return db.transaction(() => {
+    if (db.prepare('SELECT id FROM users WHERE username = ?').get(username)) {
+      throw new Error('Username already taken')
+    }
+    if (!guest) {
+      const id = crypto.randomUUID()
+      db.prepare(
+        `INSERT INTO users (id, username, password_hash, salt, is_anonymous, created_at)
+         VALUES (?, ?, ?, ?, 0, ?)`
+      ).run(id, username, passwordHash, salt, Date.now())
+      return createSession(id)
+    }
+    // Upgrade only the owner of the current unexpired guest cookie. The ID
+    // supplied by the form is a stale-tab guard, never a choice of account.
+    const session = guest.token && getSession(guest.token)
+    if (!session || session.user_id !== guest.id || session.expires_at <= Date.now()) throw new GuestChanged()
+    const result = db.prepare(
+      `UPDATE users SET username = ?, password_hash = ?, salt = ?, is_anonymous = 0
+       WHERE id = ? AND is_anonymous = 1 AND username IS NULL AND password_hash IS NULL AND salt IS NULL`
+    ).run(username,passwordHash,salt,session.user_id)
+    if (result.changes !== 1) throw new GuestChanged()
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(session.user_id)
+    return createSession(session.user_id)
+  }).immediate()
 }
 
 export const verifyUserPassword = (username: string, password: string): string | null => {

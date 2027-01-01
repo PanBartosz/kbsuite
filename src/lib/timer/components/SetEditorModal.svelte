@@ -1,39 +1,52 @@
 <script>
-  import { createEventDispatcher } from 'svelte'
   import { modal } from '$lib/actions/modal'
 
-  export let open = false
-  export let set = null
-  export let setIndex = 0
-  export let roundIndex = 0
+  /**
+   * @typedef {Object} Props
+   * @property {() => void} [onClose]
+   * @property {(value: import("../lib/editorTypes").SetEdit) => void} [onSave]
+   * @property {boolean} [open]
+   * @property {any} [set]
+   * @property {number} [setIndex]
+   * @property {number} [roundIndex]
+   */
 
-  const dispatch = createEventDispatcher()
+  /** @type {Props} */
+  let {
+    onClose, onSave,
+    open = false,
+    set = null,
+    setIndex = 0,
+    roundIndex = 0
+  } = $props();
 
-  let labelInput = ''
-  let workSecondsInput = 0
-  let restSecondsInput = 0
-  let transitionSecondsInput = 0
-  let repetitionsInput = 1
-  let targetRpmInput = ''
-  let lastSetKey = null
+  let labelInput = $state('')
+  let workSecondsInput = $state(0)
+  let restSecondsInput = $state(0)
+  let transitionSecondsInput = $state(0)
+  let repetitionsInput = $state(1)
+  let targetRpmInput = $state('')
+  let lastSetKey = $state(null)
 
-  $: if (open) {
-    const key = `${roundIndex}-${set?.id ?? setIndex}`
-    if (key !== lastSetKey) {
-      labelInput = set?.label ?? `Set ${setIndex + 1}`
-      workSecondsInput = set?.workSeconds ?? 0
-      restSecondsInput = set?.restSeconds ?? 0
-      transitionSecondsInput = set?.transitionSeconds ?? 0
-      repetitionsInput = set?.repetitions ?? 1
-      targetRpmInput = set?.targetRpm ?? ''
-      lastSetKey = key
+  $effect(() => {
+    if (open) {
+      const key = `${roundIndex}-${set?.id ?? setIndex}`
+      if (key !== lastSetKey) {
+        labelInput = set?.label ?? `Set ${setIndex + 1}`
+        workSecondsInput = set?.workSeconds ?? 0
+        restSecondsInput = set?.restSeconds ?? 0
+        transitionSecondsInput = set?.transitionSeconds ?? 0
+        repetitionsInput = set?.repetitions ?? 1
+        targetRpmInput = set?.targetRpm ?? ''
+        lastSetKey = key
+      }
+    } else if (lastSetKey !== null) {
+      lastSetKey = null
     }
-  } else if (lastSetKey !== null) {
-    lastSetKey = null
-  }
+  })
 
   const close = () => {
-    dispatch('close')
+    onClose?.()
   }
 
   const toSeconds = (value) => {
@@ -56,7 +69,7 @@
 
   const handleSubmit = (event) => {
     event?.preventDefault()
-    dispatch('save', {
+    onSave?.({
       roundIndex,
       setIndex,
       values: {
@@ -82,10 +95,11 @@
     class="modal-backdrop"
     role="dialog"
     aria-modal="true"
+    aria-label="Edit set"
     tabindex="-1"
-    use:modal={{ onClose: close }}
-    on:click={handleBackdropClick}
-    on:keydown={(event) => {
+    {@attach modal(() => ({ onClose: close }))}
+    onclick={handleBackdropClick}
+    onkeydown={(event) => {
       if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault()
         close()
@@ -98,10 +112,10 @@
           <p class="modal__eyebrow">Round {roundIndex + 1} · Set {setIndex + 1}</p>
           <h2>Edit set</h2>
         </div>
-        <button type="button" class="modal__close" on:click={close} aria-label="Close">×</button>
+        <button type="button" class="modal__close" onclick={close} aria-label="Close">×</button>
       </header>
       <div class="modal__content">
-        <form class="form" on:submit|preventDefault={handleSubmit}>
+        <form class="form" onsubmit={(event) => { event.preventDefault(); handleSubmit() }}>
           <label>
             <span>Set name</span>
             <input type="text" placeholder="Set label" bind:value={labelInput} />
@@ -162,7 +176,7 @@
             />
           </label>
           <div class="modal__actions">
-            <button class="secondary" type="button" on:click={close}>Cancel</button>
+            <button class="secondary" type="button" onclick={close}>Cancel</button>
             <button class="primary" type="submit">Save set</button>
           </div>
         </form>
@@ -186,7 +200,7 @@
   .modal {
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     max-width: min(640px, 100%);
     width: 100%;
     display: flex;
@@ -252,7 +266,7 @@
   }
 
   input {
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -281,7 +295,7 @@
   .modal button.primary {
     background: var(--color-accent);
     border: 1px solid var(--color-accent);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     color: var(--color-surface-deeper);
     font-weight: 600;
     padding: 0.7rem 1.4rem;
@@ -303,7 +317,7 @@
     background: var(--color-surface-1);
     color: var(--color-text-primary);
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     font-weight: 600;
     padding: 0.7rem 1.5rem;
     cursor: pointer;

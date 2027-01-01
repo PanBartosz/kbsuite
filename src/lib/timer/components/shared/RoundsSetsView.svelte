@@ -1,17 +1,27 @@
 <script lang="ts">
-  import { createEventDispatcher } from 'svelte'
 
-  export let plan: any = { rounds: [] }
-  export let timeline: any[] = []
-  export let showEditButtons = false
-  export let headerActionLabel = ''
+  interface Props {
+    onEditRound?: (value: { round: any; index: number }) => void
+    onEditSet?: (value: { roundIndex: number; setIndex: number }) => void
+    onEditPlan?: () => void
+    plan?: any;
+    timeline?: any[];
+    showEditButtons?: boolean;
+    headerActionLabel?: string;
+  }
 
-  const dispatch = createEventDispatcher()
+  let {
+    onEditRound, onEditSet, onEditPlan,
+    plan = { rounds: [] },
+    timeline = [],
+    showEditButtons = false,
+    headerActionLabel = ''
+  }: Props = $props();
 
-  const emitEditRound = (round: any, index: number) => dispatch('editRound', { round, index })
+  const emitEditRound = (round: any, index: number) => onEditRound?.({ round, index })
   const emitEditSet = (roundIndex: number, setIndex: number) =>
-    dispatch('editSet', { roundIndex, setIndex })
-  const emitEditPlan = () => dispatch('editPlan')
+    onEditSet?.({ roundIndex, setIndex })
+  const emitEditPlan = () => onEditPlan?.()
 
   const roundKeyFor = (round: any, index: number) => round?.id ?? `round-${index + 1}`
 
@@ -113,7 +123,7 @@
     }
   }
 
-  $: roundTotalsMap = buildRoundTotalsMap(timeline)
+  let roundTotalsMap = $derived(buildRoundTotalsMap(timeline))
 
   const formatDuration = (seconds?: number | null) => {
     const safe = Number(seconds)
@@ -154,16 +164,16 @@
   <div class="rounds__header">
     <h2>Rounds &amp; sets</h2>
     {#if headerActionLabel}
-      <button class="ghost rounds__header-button" type="button" on:click={emitEditPlan}>
+      <button class="ghost rounds__header-button" type="button" onclick={emitEditPlan}>
         {headerActionLabel}
       </button>
     {/if}
   </div>
   <div class="rounds__list">
     {#each plan?.rounds ?? [] as round, roundIndex (round.id || roundIndex)}
-      {@const roundTotals = getRoundTotals(round, roundIndex, roundTotalsMap)}
-      {@const hasNextRound = roundIndex < (plan?.rounds?.length ?? 0) - 1}
-      {@const roundTransitionAfterSeconds = resolveRoundTransitionAfterSeconds(round)}
+      {const roundTotals = $derived(getRoundTotals(round, roundIndex, roundTotalsMap))}
+      {const hasNextRound = $derived(roundIndex < (plan?.rounds?.length ?? 0) - 1)}
+      {const roundTransitionAfterSeconds = $derived(resolveRoundTransitionAfterSeconds(round))}
       <article class="round">
         <header class="round__header">
           <div>
@@ -193,7 +203,7 @@
               <button
                 type="button"
                 class="text-button"
-                on:click={() => emitEditRound(round, roundIndex)}
+                onclick={() => emitEditRound(round, roundIndex)}
               >
                 Edit round
               </button>
@@ -202,8 +212,7 @@
         </header>
 
         <div
-          class="round-timeline"
-          class:round-timeline--single={round.repetitions <= 1}
+          class={['round-timeline', { 'round-timeline--single': round.repetitions <= 1 }]}
         >
           {#if round.repetitions > 1}
             <div class="round-timeline__repeat-label">
@@ -214,25 +223,22 @@
             <ul class="set-list">
               {#each round.sets as set, setIndex (set.id || setIndex)}
                 {#key `${set.id || setIndex}-${setIndex}`}
-                  {@const segments = buildSetSegments(
+                  {const segments = $derived(buildSetSegments(
                     set,
                     round.sets[setIndex + 1]?.label,
                     round.repetitions,
                     round.restAfterSeconds,
                     roundIndex < (plan?.rounds?.length ?? 0) - 1
-                  )}
-                  {@const hasSetBadge = segments.setRepetitions > 1 && segments.hasSegments}
-                  {@const repPreview = repPreviewFor(set, plan)}
+                  ))}
+                  {const hasSetBadge = $derived(segments.setRepetitions > 1 && segments.hasSegments)}
+                  {const repPreview = $derived(repPreviewFor(set, plan))}
                   <li class="set">
                     <div class="set__header">
                       <div>
                         <h4>
                           {set.label}
                           <span
-                            class="rep-badge"
-                            class:rep-badge--on={repPreview.enabled}
-                            class:rep-badge--lockout={repPreview.mode === 'lockout' && repPreview.enabled}
-                            class:rep-badge--off={!repPreview.enabled}
+                            class={['rep-badge', { 'rep-badge--on': repPreview.enabled, 'rep-badge--lockout': repPreview.mode === 'lockout' && repPreview.enabled, 'rep-badge--off': !repPreview.enabled }]}
                             title={`Rep counter: ${repPreview.label}`}
                             aria-label={`Rep counter: ${repPreview.label}`}
                           >
@@ -262,7 +268,7 @@
                           <button
                             type="button"
                             class="text-button set__edit-button"
-                            on:click={() => emitEditSet(roundIndex, setIndex)}
+                            onclick={() => emitEditSet(roundIndex, setIndex)}
                           >
                             Edit set
                           </button>
@@ -270,8 +276,7 @@
                       </div>
                     </div>
                     <div
-                      class="set-timeline"
-                      class:set-timeline--compact={!hasSetBadge}
+                      class={['set-timeline', { 'set-timeline--compact': !hasSetBadge }]}
                       aria-label={`Timeline for ${set.label}`}
                     >
                       {#if hasSetBadge}
@@ -358,7 +363,7 @@
   .round {
     background: var(--color-surface-2, #111a2e);
     border: 1px solid var(--color-border, #1f2a40);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 1.5rem;
     display: flex;
     flex-direction: column;
@@ -424,7 +429,7 @@
     grid-template-columns: auto 1fr;
     align-items: stretch;
     gap: 1rem;
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 0.75rem 1rem 1rem;
     background: color-mix(in srgb, var(--color-surface-deeper, #0b1220) 88%, transparent);
     border: 1px solid color-mix(in srgb, var(--color-border, #1f2a40) 55%, transparent);
@@ -446,7 +451,7 @@
     padding: 0.45rem 0.85rem;
     background: color-mix(in srgb, var(--color-accent, #4f9cf9) 18%, transparent);
     border: 1px dashed color-mix(in srgb, var(--color-accent, #4f9cf9) 45%, transparent);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     font-weight: 700;
     font-size: 0.85rem;
     color: var(--color-roundrepeat-text, #e0f2fe);
@@ -465,7 +470,7 @@
     align-items: center;
     gap: 0.6rem;
     padding: 0.75rem 0.85rem;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--color-accent, #4f9cf9) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--color-accent, #4f9cf9) 35%, transparent);
     font-size: 0.9rem;
@@ -495,7 +500,7 @@
     flex-direction: column;
     gap: 0.85rem;
     border: 1px solid var(--color-border, #1f2a40);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 1.1rem 1.25rem;
     background: var(--color-surface-1, #0d1628);
   }
@@ -600,7 +605,7 @@
     padding: 0.28rem 0.75rem;
     background: color-mix(in srgb, var(--color-border, #1f2a40) 20%, transparent);
     border: 1px dashed color-mix(in srgb, var(--color-border, #1f2a40) 45%, transparent);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     font-weight: 700;
     font-size: 0.82rem;
     color: var(--color-text-primary, #e2e8f0);
@@ -656,7 +661,7 @@
     align-items: center;
     gap: 0.75rem;
     padding: 0.65rem 0.85rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     color: var(--color-segment-text, #f8fafc);
     border: 1px solid transparent;
     font-size: 0.85rem;

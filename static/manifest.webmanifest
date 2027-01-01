@@ -3,8 +3,8 @@
   "short_name": "KB Suite",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#2563eb",
+  "background_color": "#0e1116",
+  "theme_color": "#285de1",
   "description": "KB Suite: planner, timer, counter, history, and AI insights for training.",
   "icons": [
     {

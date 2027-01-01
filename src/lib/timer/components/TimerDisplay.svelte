@@ -1,18 +1,41 @@
 <script>
-  import { createEventDispatcher } from 'svelte'
+  import { handGuide, targetLabel } from '../lib/workoutTargets'
 
-  export let activePhase = null
-  export let phaseRemainingSeconds = 0
-  export let phaseProgressPercent = 0
-  export let totalRemainingSeconds = 0
-  export let overallProgressPercent = 0
-  export let nextPhase = null
-  export let isRunning = false
-  export let isPaused = false
-  export let showInlineSlot = false
-  export let mobileWorkout = false
+  /**
+   * @typedef {Object} Props
+   * @property {() => void} [onToggleTimer]
+   * @property {any} [activePhase]
+   * @property {number} [phaseRemainingSeconds]
+   * @property {number} [phaseRemainingMs]
+   * @property {number} [phaseProgressPercent]
+   * @property {number} [totalRemainingSeconds]
+   * @property {number} [overallProgressPercent]
+   * @property {any} [nextPhase]
+   * @property {boolean} [isRunning]
+   * @property {boolean} [isPaused]
+   * @property {boolean} [showInlineSlot]
+   * @property {boolean} [mobileWorkout]
+   * @property {import('svelte').Snippet} [stats]
+   * @property {import('svelte').Snippet} [inline]
+   */
 
-  const dispatch = createEventDispatcher()
+  /** @type {Props} */
+  let {
+    onToggleTimer,
+    activePhase = null,
+    phaseRemainingSeconds = 0,
+    phaseRemainingMs,
+    phaseProgressPercent = 0,
+    totalRemainingSeconds = 0,
+    overallProgressPercent = 0,
+    nextPhase = null,
+    isRunning = false,
+    isPaused = false,
+    showInlineSlot = false,
+    mobileWorkout = false,
+    stats,
+    inline
+  } = $props();
 
   const formatClock = (seconds) => {
     if (!Number.isFinite(seconds)) return '0:00'
@@ -42,7 +65,7 @@
   }
 
   const handleTimerAreaInteraction = () => {
-    dispatch('toggleTimer')
+    onToggleTimer?.()
   }
 
   const handleKeydown = (event) => {
@@ -52,12 +75,17 @@
     }
   }
 
-  $: currentPhaseType = isPaused
+  const work = $derived(activePhase?.type === 'work' ? activePhase.metadata : null)
+  const manual = $derived(Boolean(work?.goal && !work?.repCounterEnabled))
+  const guide = $derived(handGuide(activePhase, phaseRemainingMs == null ? phaseRemainingSeconds : phaseRemainingMs / 1000))
+  const goal = $derived(targetLabel(work))
+
+  let currentPhaseType = $derived(isPaused
     ? 'paused'
-    : activePhase?.type ?? 'idle'
+    : activePhase?.type ?? 'idle')
 </script>
 
-<section class="timer-display" class:mobile-display={mobileWorkout} aria-label="Workout timer">
+<section class={['timer-display', { 'mobile-display': mobileWorkout }]} aria-label="Workout timer">
   <header class="timer-display__header">
     <span class="timer-display__phase-type">
       {#if activePhase}
@@ -71,17 +99,9 @@
     </span>
   </header>
 
-  <div class="timer-display__body" class:with-inline={showInlineSlot}>
+  <div class={['timer-display__body', { 'with-inline': showInlineSlot, 'manual-work': manual }]}>
     <div
-      class="timer-display__current"
-      class:timer-display__current--work={currentPhaseType === 'work'}
-      class:timer-display__current--rest={currentPhaseType === 'rest'}
-      class:timer-display__current--transition={currentPhaseType === 'transition'}
-      class:timer-display__current--round-transition={currentPhaseType === 'roundTransition'}
-      class:timer-display__current--round-rest={currentPhaseType === 'roundRest'}
-      class:timer-display__current--prep={currentPhaseType === 'prep'}
-      class:timer-display__current--paused={currentPhaseType === 'paused'}
-      class:timer-display__current--idle={currentPhaseType === 'idle'}
+      class={['timer-display__current', { 'timer-display__current--work': currentPhaseType === 'work', 'timer-display__current--rest': currentPhaseType === 'rest', 'timer-display__current--transition': currentPhaseType === 'transition', 'timer-display__current--round-transition': currentPhaseType === 'roundTransition', 'timer-display__current--round-rest': currentPhaseType === 'roundRest', 'timer-display__current--prep': currentPhaseType === 'prep', 'timer-display__current--paused': currentPhaseType === 'paused', 'timer-display__current--idle': currentPhaseType === 'idle' }]}
       role="button"
       tabindex="0"
       aria-pressed={isPaused}
@@ -90,26 +110,49 @@
           ? 'Timer paused. Tap to resume.'
           : 'Timer running. Tap to pause.'
         : 'Timer ready. Start from controls below.'}
-      on:click={handleTimerAreaInteraction}
-      on:keydown={handleKeydown}
+      onclick={handleTimerAreaInteraction}
+      onkeydown={handleKeydown}
     >
+      <div class="readout">
       <p class="timer-display__time">
         {formatClock(phaseRemainingSeconds)}
       </p>
       <p class="timer-display__label">
         {#if activePhase}
-          {activePhase.label}
+          {activePhase.label}{#if work?.step && work.steps} · Step {work.step}/{work.steps}{/if}
         {:else}
           Waiting to start
         {/if}
       </p>
+      {#if work}
+        {#if guide}
+          <div class="hand-guide" aria-live="polite">
+            <strong>{guide.side} {work.style === 'pace' ? 'hand' : 'side'}</strong>
+            {#if guide.switchIn}<span aria-live="off">Switch in {formatClock(guide.switchIn)}</span>{/if}
+          </div>
+        {/if}
+        {#if goal}<div class="prescription">{goal}</div>{/if}
+      {/if}
+      </div>
+      {#if work}
+        {#if work.tasks?.length}
+          <ol class="task-list" aria-label="Movement order">
+            {#each work.tasks as task}
+              <li><span>{task.label}</span><strong>{work.movementId ? '×' + task.plannedReps : targetLabel(task)}</strong></li>
+            {/each}
+          </ol>
+        {/if}
+        {#if work.cue && (!mobileWorkout || manual)}
+          <div class="task">{work.cue}</div>
+        {/if}
+      {/if}
     </div>
-    {#if mobileWorkout}
-      <div class="mobile-stats"><slot name="stats" /></div>
+    {#if mobileWorkout && !manual}
+      <div class="mobile-stats">{@render stats?.()}</div>
     {/if}
     {#if showInlineSlot}
       <div class="inline-slot">
-        <slot name="inline" />
+        {@render inline?.()}
       </div>
     {/if}
   </div>
@@ -128,6 +171,9 @@
     {#if nextPhase}
       <div class="timer-display__next-meta">
         <strong>{nextPhase.label}</strong>
+        {#if nextPhase.type === 'work' && targetLabel(nextPhase.metadata)}
+          <span>{targetLabel(nextPhase.metadata)}</span>
+        {/if}
         <span>{labelForPhaseType(nextPhase.type)} · {formatClock(nextPhase.durationSeconds)}</span>
       </div>
     {:else}
@@ -137,12 +183,70 @@
 </section>
 
 <style>
+  .prescription, .task { text-align: center; font-variant-numeric: tabular-nums; line-height: 1.35; overflow-wrap: anywhere; }
+  .prescription { font-size: clamp(.95rem, 1.8vw, 1.5rem); font-weight: 700; }
+  .task { font-size: clamp(.85rem, 1.15vw, 1.1rem); max-width: 46ch; }
   .mobile-stats { min-width: 0; }
+  .hand-guide {
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+    gap: .1rem .7rem;
+    flex-wrap: wrap;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+  }
+  .hand-guide strong { font-size: clamp(1.05rem, 5cqw, 2rem); }
+  .hand-guide span { font-size: clamp(.85rem, 4cqw, 1.45rem); }
+  .readout { display: contents; }
+  .task-list {
+    display: grid;
+    width: min(100%, 30em);
+    padding: 0;
+    margin: .2rem 0;
+    font-size: clamp(.86rem, 4cqw, 1.3rem);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+    text-align: left;
+    list-style: none;
+  }
+  .task-list li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .5em;
+    padding: .18em 0;
+    border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  }
+  .task-list li:last-child { border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+  .task-list strong { text-align: right; max-width: 55%; }
+  .mobile-display .manual-work .timer-display__current { grid-column: 1 / -1; }
+  @media (orientation: landscape) {
+    .mobile-display .manual-work .timer-display__current { grid-column: 1 / 3; }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) {
+    .timer-display.mobile-display .manual-work .timer-display__current:has(.task-list) {
+      display: grid;
+      grid-template-columns: minmax(0, .8fr) minmax(0, 1.3fr);
+      gap: .35rem;
+      align-items: center;
+    }
+    .manual-work .timer-display__current:has(.task-list) .readout {
+      display: grid;
+      gap: .2rem;
+    }
+    .manual-work .task-list { font-size: .83rem; }
+    .manual-work .task-list li { padding-block: .13rem; }
+    .mobile-display .manual-work .prescription { font-size: .85rem; }
+    .mobile-display .manual-work .task { grid-column: 1/-1; max-width: none; font-size: .8rem; }
+    .mobile-display .manual-work .timer-display__current:has(.task-list) .task { display: none; }
+  }
 
   .timer-display {
     display: flex;
     flex-direction: column;
-    gap: 1.35rem;
+    gap: .8rem;
   }
 
   .timer-display__header {
@@ -157,12 +261,11 @@
 
   .timer-display__phase-type {
     font-weight: 600;
-    color: var(--color-accent);
+    color: var(--accent-ink);
   }
 
   .timer-display__total {
     color: var(--color-text-primary);
-    font-variant-numeric: tabular-nums;
   }
 
   .timer-display__current {
@@ -170,16 +273,18 @@
     flex-direction: column;
     align-items: center;
     text-align: center;
+    justify-content: center;
+    gap: .65rem;
+    padding: 1.25rem;
+    border-radius: var(--radius-control);
+    background: var(--color-surface-2);
+    border: 1px solid var(--color-border);
+    cursor: pointer;
+    transition: background-color 180ms ease, border-color 180ms ease;
     min-width: 0;
-  gap: 0.6rem;
-  padding: 2rem;
-  border-radius: 20px;
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border);
-  cursor: pointer;
-  transition: background-color 180ms ease, border-color 180ms ease, transform 160ms ease;
-  box-sizing: border-box;
-}
+    container-type: inline-size;
+    overflow-wrap: anywhere;
+  }
 
   .timer-display__current:focus-visible {
     outline: 2px solid var(--color-accent);
@@ -192,10 +297,11 @@
 
   .timer-display__time {
     margin: 0;
-    font-size: clamp(3.2rem, 12vw, 4rem);
-    font-weight: 700;
+    font-size: min(8.5rem, 31cqw);
+    line-height: 1;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.04em;
+    font-weight: 700;
+    letter-spacing: -.055em;
     color: var(--color-phase-foreground);
   }
 
@@ -204,13 +310,13 @@
     font-size: clamp(1rem, 4vw, 1.4rem);
     color: var(--color-phase-foreground);
     line-height: 1.2;
-    min-height: calc(1.2em * 2);
+    font-weight: 500;
   }
 
   .timer-display__bars {
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
+    gap: .3rem;
   }
 
   .timer-display__body {
@@ -220,7 +326,7 @@
     align-items: stretch;
   }
   .timer-display__body.with-inline {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); /* ~60/40 split */
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     align-items: stretch;
   }
   .inline-slot {
@@ -235,8 +341,6 @@
     width: 100%;
     min-width: 0;
   }
-  .inline-slot :global(video),
-  .inline-slot :global(canvas),
   .inline-slot :global(img),
   .inline-slot :global(.inline-content) {
     max-width: 100%;
@@ -265,7 +369,7 @@
 
   .bar {
     position: relative;
-    height: 10px;
+    height: 7px;
     border-radius: 999px;
     background: var(--color-progress-track);
     overflow: hidden;
@@ -301,24 +405,33 @@
   flex-direction: column;
   gap: 0.4rem;
   padding: 1.25rem;
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   background: var(--color-surface-2);
   border: 1px solid var(--color-border);
   transition: background-color 180ms ease, border-color 180ms ease;
   min-height: 80px;
 }
 
-  @media (min-width: 1200px) {
-    .timer-display__time {
-      font-size: clamp(4rem, 9vw, 7.5rem);
+  @media (min-width: 901px) and (min-height: 601px) {
+    .timer-display:not(.mobile-display) .timer-display__current {
+      min-height: 235px;
     }
-
-    .timer-display__current {
-      padding: 2.4rem;
+    .timer-display:not(.mobile-display) .timer-display__next {
+      padding: .4rem 0;
+      min-height: 0;
+      flex-direction: row;
+      align-items: center;
+      gap: 1rem;
+      background: transparent;
+      border: 0;
     }
-
-    .timer-display__label {
-      font-size: clamp(1.2rem, 3vw, 2rem);
+    .timer-display:not(.mobile-display) .timer-display__next-meta {
+      flex: 1;
+      flex-direction: row;
+      align-items: baseline;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      min-height: 0;
     }
   }
 

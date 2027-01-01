@@ -1,0 +1,3805 @@
+[
+  {
+    "id": "ankle",
+    "name": "Ankle rocks",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "ankle",
+      "squat"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Keep the heel down and guide the knee over the foot. Switch halfway.",
+    "prepare": "move",
+    "range": {
+      "area": "ankle",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "hip",
+    "name": "90/90 hip switches",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "squat",
+      "hinge",
+      "hip-rotation"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rotate slowly and keep both sit bones close to the floor.",
+    "prepare": "move",
+    "floor": true,
+    "range": {
+      "area": "hip-turn",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "spine",
+    "name": "Open book rotations",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "thoracic",
+      "overhead"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Turn through the upper back. Switch sides at halfway.",
+    "prepare": "move",
+    "range": {
+      "area": "rotation",
+      "mode": "control"
+    },
+    "floor": true
+  },
+  {
+    "id": "slides",
+    "name": "Wall slides",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "overhead",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Reach without flaring the ribs. Stop before you lose contact.",
+    "prepare": "move",
+    "range": {
+      "area": "overhead",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "scap",
+    "name": "Scapular push-ups",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "shoulder",
+      "overhead",
+      "press"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Keep the elbows long and let the shoulder blades glide.",
+    "prepare": "prime",
+    "floor": true
+  },
+  {
+    "id": "rock",
+    "name": "Adductor rock-backs",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "squat",
+      "hinge",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Send the hips back with a quiet spine. Change sides halfway.",
+    "prepare": "move",
+    "floor": true
+  },
+  {
+    "id": "wrist",
+    "name": "Wrist circles & palm rocks",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "grip",
+      "rack"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Move gently in both directions. Use a comfortable range.",
+    "prepare": "move"
+  },
+  {
+    "id": "reach",
+    "name": "Half-kneeling reach",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "overhead"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lengthen from hip to fingertips without arching. Switch halfway.",
+    "prepare": "move"
+  },
+  {
+    "id": "hinge",
+    "name": "Hinge drill",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "hinge",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Soften the knees and reach the hips back.",
+    "prepare": "prime",
+    "range": {
+      "area": "hip-flexion",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "pry",
+    "name": "Squat shifts",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "squat",
+      "ankle"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Stay in an easy squat and shift weight side to side.",
+    "prepare": "move"
+  },
+  {
+    "id": "breathing",
+    "name": "Crocodile breathing",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "breath",
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Breathe comfortably into the floor and let the shoulders soften."
+  },
+  {
+    "id": "arm-circles",
+    "name": "Shoulder circles",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "overhead",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Explore a comfortable arc in each direction without a load.",
+    "prepare": "move"
+  },
+  {
+    "id": "march",
+    "name": "March & reach",
+    "roles": [
+      "prep",
+      "conditioning"
+    ],
+    "patterns": [
+      "aerobic",
+      "hip",
+      "shoulder",
+      "locomotion"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Step softly and reach the opposite arm. Build pace gradually.",
+    "prepare": "pulse",
+    "family": "locomotion"
+  },
+  {
+    "id": "squat-reach",
+    "name": "Squat to reach",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "squat",
+      "overhead"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Stand tall before reaching. Let the heels stay planted.",
+    "prepare": "prime"
+  },
+  {
+    "id": "snatch",
+    "name": "Snatch",
+    "aliases": [
+      "Snatches",
+      "Snatch EMOM",
+      "KB Snatch",
+      "OA Snatch",
+      "Kettlebell Snatch",
+      "Rwanie"
+    ],
+    "roles": [
+      "sport"
+    ],
+    "patterns": [
+      "overhead",
+      "grip",
+      "hinge"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "lockout",
+    "reps": 14,
+    "rpm": 16,
+    "demand": 2,
+    "cue": "Keep the bell close. Settle overhead before the drop.",
+    "specificity": 1,
+    "family": "snatch"
+  },
+  {
+    "id": "half-snatch",
+    "name": "Half snatch",
+    "aliases": [
+      "Half Snatch EMOM",
+      "Half Snatches"
+    ],
+    "roles": [
+      "sport"
+    ],
+    "patterns": [
+      "overhead",
+      "grip",
+      "hinge",
+      "rack"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "lockout",
+    "reps": 10,
+    "rpm": 12,
+    "demand": 2,
+    "cue": "Pause overhead and return by way of the rack.",
+    "specificity": 0.55,
+    "family": "snatch"
+  },
+  {
+    "id": "oalc",
+    "name": "One-arm long cycle",
+    "aliases": [
+      "OALC",
+      "OA Long Cycle",
+      "Single Arm Long Cycle",
+      "One Arm LC",
+      "Long Cycle"
+    ],
+    "roles": [
+      "sport"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "hinge",
+      "grip"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "lockout",
+    "reps": 6,
+    "rpm": 8,
+    "demand": 2,
+    "cue": "Clean each rep. Breathe in the rack and show a still fixation.",
+    "specificity": 1,
+    "family": "cycle"
+  },
+  {
+    "id": "long-cycle",
+    "name": "Double long cycle",
+    "aliases": [
+      "Double KB Long Cycle",
+      "Double Clean and Jerk",
+      "DLC",
+      "Long Cycle"
+    ],
+    "roles": [
+      "sport"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "hinge",
+      "grip"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "lockout",
+    "reps": 5,
+    "rpm": 6,
+    "demand": 3,
+    "ambiguous": true,
+    "cue": "Clean both bells every rep. Settle in the rack before the dip.",
+    "specificity": 1,
+    "family": "cycle"
+  },
+  {
+    "id": "jerk",
+    "name": "One-arm jerk",
+    "aliases": [
+      "OA Jerk",
+      "KB Jerk",
+      "One Arm Jerk",
+      "Jerk",
+      "Jerks"
+    ],
+    "roles": [
+      "sport"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "legs"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "lockout",
+    "reps": 8,
+    "rpm": 12,
+    "demand": 2,
+    "cue": "Drive from the legs. Receive under the bell and stand to fixation.",
+    "specificity": 1,
+    "family": "jerk"
+  },
+  {
+    "id": "double-jerk",
+    "name": "Double jerk",
+    "aliases": [
+      "Double KB Jerk",
+      "Double Jerks",
+      "Jerk",
+      "Jerks"
+    ],
+    "roles": [
+      "sport"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "legs"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "lockout",
+    "reps": 6,
+    "rpm": 8,
+    "demand": 3,
+    "ambiguous": true,
+    "cue": "Relax in the rack. Finish both knees and elbows before the next dip.",
+    "specificity": 1,
+    "family": "jerk"
+  },
+  {
+    "id": "clean",
+    "name": "One-arm clean",
+    "aliases": [
+      "Clean",
+      "Cleans",
+      "OA Clean",
+      "KB Clean"
+    ],
+    "roles": [
+      "sport",
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "rack",
+      "hinge",
+      "grip"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "reps": 8,
+    "rpm": 12,
+    "demand": 1,
+    "cue": "Guide the hand deep through the handle and let the bell settle.",
+    "specificity": 0.55,
+    "family": "clean"
+  },
+  {
+    "id": "double-clean",
+    "name": "Double clean",
+    "aliases": [
+      "Double KB Clean"
+    ],
+    "roles": [
+      "sport",
+      "support"
+    ],
+    "patterns": [
+      "rack",
+      "hinge",
+      "grip"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 5,
+    "rpm": 8,
+    "demand": 2,
+    "ambiguous": true,
+    "cue": "Keep the arc compact and receive both bells together.",
+    "specificity": 0.55,
+    "family": "clean"
+  },
+  {
+    "id": "bumps",
+    "name": "Double bumps",
+    "aliases": [
+      "Double KB Bumps"
+    ],
+    "roles": [
+      "sport",
+      "support"
+    ],
+    "patterns": [
+      "legs",
+      "rack"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 6,
+    "rpm": 10,
+    "demand": 2,
+    "ambiguous": true,
+    "cue": "Rehearse the first dip and leg drive without an overhead finish.",
+    "specificity": 0.2,
+    "family": "dip"
+  },
+  {
+    "id": "rack-dip",
+    "name": "Rack dip drill",
+    "aliases": [
+      "First Dip"
+    ],
+    "roles": [
+      "sport",
+      "support"
+    ],
+    "patterns": [
+      "legs",
+      "rack"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "reps": 6,
+    "rpm": 8,
+    "demand": 1,
+    "cue": "Pause in the dip and keep contact at the rack. Reset fully.",
+    "specificity": 0.2,
+    "family": "dip"
+  },
+  {
+    "id": "fixation",
+    "name": "Overhead fixation",
+    "aliases": [
+      "Top Fixation"
+    ],
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "overhead",
+      "trunk",
+      "grip"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "demand": 2,
+    "cue": "Use a comfortable light bell. Put it down when the position drifts."
+  },
+  {
+    "id": "rack",
+    "name": "Rack hold",
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "rack",
+      "breath",
+      "trunk"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Listen to the breath. Stay relaxed and finish before losing position."
+  },
+  {
+    "id": "press",
+    "name": "Strict press",
+    "aliases": [
+      "Press",
+      "Heavy Press",
+      "Single-arm press",
+      "KB Press",
+      "Military Press",
+      "One-arm press"
+    ],
+    "roles": [
+      "strength"
+    ],
+    "patterns": [
+      "press",
+      "overhead",
+      "rack"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "lockout",
+    "reps": 4,
+    "demand": 2,
+    "cue": "No leg drive. Keep a few clean reps in reserve on each side.",
+    "family": "press"
+  },
+  {
+    "id": "double-press",
+    "name": "Double strict press",
+    "aliases": [
+      "Double KB Press",
+      "Double Press"
+    ],
+    "roles": [
+      "strength"
+    ],
+    "patterns": [
+      "press",
+      "overhead",
+      "rack"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "lockout",
+    "reps": 3,
+    "demand": 3,
+    "ambiguous": true,
+    "cue": "Keep the knees quiet. Rest if the bells no longer rise together.",
+    "family": "press"
+  },
+  {
+    "id": "kneeling-press",
+    "loadFrom": "press",
+    "name": "Half-kneeling press",
+    "aliases": [
+      "Kneeling Press"
+    ],
+    "roles": [
+      "strength"
+    ],
+    "patterns": [
+      "press",
+      "overhead",
+      "trunk"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 4,
+    "demand": 1,
+    "cue": "Use a lighter bell. Stay tall and finish over the shoulder.",
+    "family": "press"
+  },
+  {
+    "id": "floor-press",
+    "name": "Floor press",
+    "aliases": [
+      "KB Floor Press"
+    ],
+    "roles": [
+      "strength",
+      "support"
+    ],
+    "patterns": [
+      "press",
+      "shoulder"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 6,
+    "demand": 1,
+    "cue": "Pause the upper arm lightly on the floor before pressing.",
+    "family": "floor-press"
+  },
+  {
+    "id": "pause-press",
+    "loadFrom": "press",
+    "name": "Paused strict press",
+    "roles": [
+      "strength"
+    ],
+    "patterns": [
+      "press",
+      "overhead",
+      "rack"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "lockout",
+    "reps": 3,
+    "demand": 2,
+    "cue": "Pause in the rack between reps. Stop before the bell stalls.",
+    "family": "press"
+  },
+  {
+    "id": "push-press",
+    "name": "Push press",
+    "aliases": [
+      "KB Push Press"
+    ],
+    "roles": [
+      "sport"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "legs"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "lockout",
+    "reps": 8,
+    "rpm": 10,
+    "demand": 2,
+    "cue": "Use one dip and finish tall. Avoid a second knee bend.",
+    "specificity": 0.55,
+    "family": "push-press"
+  },
+  {
+    "id": "clean-press",
+    "name": "Clean & strict press",
+    "aliases": [
+      "Long Cycle Press",
+      "Clean and Press"
+    ],
+    "roles": [
+      "sport"
+    ],
+    "patterns": [
+      "press",
+      "overhead",
+      "rack",
+      "hinge"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "lockout",
+    "reps": 6,
+    "rpm": 6,
+    "demand": 2,
+    "cue": "Re-clean for every press. Finish without help from the legs.",
+    "specificity": 0.55,
+    "family": "clean-press"
+  },
+  {
+    "id": "row",
+    "name": "One-arm row",
+    "aliases": [
+      "Light Row",
+      "Heavy Row",
+      "Row",
+      "Light Rows",
+      "One-arm row",
+      "Rows",
+      "OA Row",
+      "KB Row",
+      "Row EMOM"
+    ],
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "pull",
+      "grip"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 8,
+    "demand": 1,
+    "cue": "Keep the ribs quiet and pull the elbow toward the hip.",
+    "family": "row"
+  },
+  {
+    "id": "goblet",
+    "name": "Goblet squat",
+    "aliases": [
+      "Light Goblet Squat",
+      "Heavy Goblet Squat",
+      "Goblet Squats"
+    ],
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "squat",
+      "legs"
+    ],
+    "bells": 1,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 6,
+    "demand": 1,
+    "cue": "Stay balanced over the mid-foot throughout the rep.",
+    "family": "squat"
+  },
+  {
+    "id": "front-squat",
+    "name": "Double front squat",
+    "aliases": [
+      "Double KB Squat",
+      "Double Front Squats"
+    ],
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "rack",
+      "squat",
+      "legs"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 4,
+    "demand": 2,
+    "ambiguous": true,
+    "cue": "Keep the rack quiet and push the floor away.",
+    "family": "squat"
+  },
+  {
+    "id": "swing",
+    "name": "One-arm swing",
+    "aliases": [
+      "OA Swing EMOM",
+      "KB Swing",
+      "OA Swing",
+      "One Arm Swing"
+    ],
+    "roles": [
+      "conditioning",
+      "support"
+    ],
+    "patterns": [
+      "hinge",
+      "grip"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "swing",
+    "reps": 12,
+    "demand": 2,
+    "cue": "Snap the hips and let the bell float. Stop before the path changes.",
+    "family": "hinge"
+  },
+  {
+    "id": "two-hand",
+    "name": "Two-hand swing",
+    "aliases": [
+      "Swing",
+      "Swings",
+      "Two Hand Swings"
+    ],
+    "roles": [
+      "conditioning",
+      "support"
+    ],
+    "patterns": [
+      "hinge",
+      "grip"
+    ],
+    "bells": 1,
+    "side": "both",
+    "counter": "swing",
+    "reps": 12,
+    "demand": 1,
+    "cue": "Hike high and finish standing tall. Keep the arms loose.",
+    "family": "hinge"
+  },
+  {
+    "id": "deadlift",
+    "name": "Kettlebell deadlift",
+    "aliases": [
+      "Deadlift",
+      "Deadlifts",
+      "KB Deadlift"
+    ],
+    "roles": [
+      "conditioning",
+      "support"
+    ],
+    "patterns": [
+      "hinge",
+      "legs"
+    ],
+    "bells": 1,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 8,
+    "demand": 1,
+    "cue": "Set the bell down quietly and reset the brace.",
+    "family": "hinge"
+  },
+  {
+    "id": "carry",
+    "name": "Suitcase carry",
+    "aliases": [
+      "Suitcase Carries",
+      "Suitcase Walk"
+    ],
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "carry",
+      "grip",
+      "trunk"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Walk or march in place without leaning into the load.",
+    "family": "carry"
+  },
+  {
+    "id": "waiter",
+    "name": "Waiter carry",
+    "aliases": [
+      "Waiter Walk"
+    ],
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "carry",
+      "overhead",
+      "trunk"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "demand": 2,
+    "cue": "Walk slowly under a stable bell. Set it down before fixation fades."
+  },
+  {
+    "id": "rack-march",
+    "name": "Front rack march",
+    "aliases": [
+      "Rack Carry"
+    ],
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "carry",
+      "rack",
+      "trunk"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "March quietly and breathe behind the brace.",
+    "family": "rack-walk"
+  },
+  {
+    "id": "roller",
+    "name": "Ab wheel",
+    "aliases": [
+      "Ab Roller",
+      "Ab Roller Set",
+      "Ab Wheel Rollout"
+    ],
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "trunk",
+      "shoulder"
+    ],
+    "equipment": [
+      "wheel"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 4,
+    "demand": 2,
+    "cue": "Roll only as far as the trunk stays controlled."
+  },
+  {
+    "id": "pallof",
+    "name": "Pallof press",
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "trunk"
+    ],
+    "equipment": [
+      "band"
+    ],
+    "bells": 0,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 8,
+    "demand": 1,
+    "cue": "Resist rotation and finish each rep with a pause."
+  },
+  {
+    "id": "pull-up",
+    "name": "Pull-up",
+    "aliases": [
+      "Pull Ups",
+      "Pull-ups",
+      "Chin Up"
+    ],
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "pull",
+      "grip"
+    ],
+    "equipment": [
+      "bar"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 4,
+    "demand": 2,
+    "cue": "Use strict, repeatable reps with a clear finish."
+  },
+  {
+    "id": "push-up",
+    "name": "Push-up",
+    "aliases": [
+      "Pushups",
+      "Push Ups",
+      "Pushup",
+      "Push-Ups"
+    ],
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "press",
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 6,
+    "demand": 1,
+    "cue": "Move as one unit. Reduce the dose before the hips drop.",
+    "family": "horizontal-press"
+  },
+  {
+    "id": "squat",
+    "name": "Air squat",
+    "aliases": [
+      "Air Squats"
+    ],
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "squat",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 10,
+    "demand": 1,
+    "cue": "Use a repeatable depth and keep both feet planted.",
+    "family": "squat"
+  },
+  {
+    "id": "jump",
+    "name": "Jump squat",
+    "aliases": [
+      "Jump Squats"
+    ],
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "legs",
+      "squat",
+      "impact"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 6,
+    "demand": 3,
+    "cue": "Land softly. Pause and reset between jumps.",
+    "family": "landing"
+  },
+  {
+    "id": "lunge",
+    "name": "Reverse lunge",
+    "aliases": [
+      "Reverse Lunges"
+    ],
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "legs",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "reps": 8,
+    "demand": 1,
+    "cue": "Step back with control and keep pressure through the front foot.",
+    "family": "lunge"
+  },
+  {
+    "id": "dead-bug",
+    "name": "Dead bug",
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "reps": 8,
+    "demand": 1,
+    "cue": "Alternate sides with a steady exhale. Keep the pelvis quiet.",
+    "family": "brace"
+  },
+  {
+    "id": "plank",
+    "name": "Forearm plank",
+    "aliases": [
+      "Plank"
+    ],
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Keep breathing. End the hold before the back sags.",
+    "family": "brace"
+  },
+  {
+    "id": "side-plank",
+    "name": "Side plank",
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "alternate",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Stack the shoulders and hips. Shorten the lever if needed."
+  },
+  {
+    "id": "bridge",
+    "name": "Glute bridge",
+    "aliases": [
+      "Glute Bridges"
+    ],
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "hip",
+      "hinge"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 10,
+    "demand": 1,
+    "cue": "Squeeze through the hips without arching the back.",
+    "family": "hinge"
+  },
+  {
+    "id": "bird-dog",
+    "name": "Bird dog",
+    "roles": [
+      "support",
+      "mobility"
+    ],
+    "patterns": [
+      "trunk",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Alternate diagonal reaches without rotating the pelvis."
+  },
+  {
+    "id": "step-back",
+    "name": "Low-impact step jacks",
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "aerobic",
+      "legs",
+      "locomotion"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Match the step length to a sustainable rhythm.",
+    "family": "locomotion"
+  },
+  {
+    "id": "fast-feet",
+    "name": "Quick steps",
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "aerobic",
+      "ankle",
+      "locomotion"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 2,
+    "cue": "Take light, quiet steps and keep the pace even.",
+    "family": "locomotion"
+  },
+  {
+    "id": "split-squat",
+    "name": "Split squat",
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "squat",
+      "legs",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 6,
+    "demand": 1,
+    "cue": "Use a stable stance and a controlled descent.",
+    "family": "lunge"
+  },
+  {
+    "id": "thread",
+    "name": "Thread the needle",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "thoracic",
+      "overhead",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "On all fours, slide one arm across the floor under your chest, then reach up. Switch halfway.",
+    "prepare": "move",
+    "range": {
+      "area": "rotation",
+      "mode": "control"
+    },
+    "floor": true
+  },
+  {
+    "id": "shin-box",
+    "name": "Shin box get-up",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "squat"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 2,
+    "cue": "From 90/90, rise to both knees with hand support, lower slowly and switch sides."
+  },
+  {
+    "id": "wall-lat",
+    "name": "Supported lat stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "overhead",
+      "thoracic",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Place hands on a wall, soften the knees and hinge back until you feel a gentle stretch.",
+    "range": {
+      "area": "overhead",
+      "mode": "hold"
+    }
+  },
+  {
+    "id": "hip-flexor",
+    "name": "Half-kneeling hip stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Tuck the pelvis slightly, squeeze the rear glute and shift forward gently. Change legs halfway.",
+    "range": {
+      "area": "hip-extension",
+      "mode": "hold",
+      "sideCue": "Kneel on your {side} knee. Tuck your pelvis slightly, squeeze the rear glute and ease forward without arching your back."
+    }
+  },
+  {
+    "id": "figure-four",
+    "name": "Supine figure four",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "squat",
+      "hip-rotation"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Cross one ankle over the other thigh and draw both legs toward you gently. Switch halfway.",
+    "range": {
+      "area": "hip-turn",
+      "mode": "hold",
+      "sideCue": "On your back, cross your {side} ankle over the other thigh. Draw both legs in gently. Keep pressure off the knee."
+    }
+  },
+  {
+    "id": "calf",
+    "name": "Wall calf stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "ankle",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Press the back heel down and slowly bend the front knee. Change legs halfway.",
+    "range": {
+      "area": "ankle",
+      "mode": "hold",
+      "sideCue": "Put your {side} foot behind you, knee straight and heel down. Gently bend the front knee and lean slightly toward the wall."
+    }
+  },
+  {
+    "id": "quadruped",
+    "name": "Cat–cow",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "thoracic",
+      "trunk",
+      "breath"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "On all fours, alternate a gentle arch and round with each breath.",
+    "prepare": "move",
+    "floor": true
+  },
+  {
+    "id": "windshield",
+    "name": "Bent-knee rotations",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "trunk",
+      "hip-rotation"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lie on your back with knees bent and feet wide. Lower both knees side to side without forcing range.",
+    "range": {
+      "area": "hip-turn",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "external-rotation",
+    "name": "Prone W raises",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "overhead",
+      "shoulder",
+      "pull"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lie face down, elbows bent in a W. Lift hands slightly and lower without shrugging.",
+    "prepare": "move",
+    "floor": true
+  },
+  {
+    "id": "squat-pry",
+    "name": "Supported lateral squat",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "legs",
+      "squat"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Use a wide stance and shift toward one bent knee. Keep the opposite heel down. Alternate sides.",
+    "prepare": "prime"
+  },
+  {
+    "id": "hip-airplane",
+    "name": "Supported hip airplane",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "hinge"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 2,
+    "cue": "Hold a wall, hinge on one leg and gently open and close the pelvis. Switch halfway."
+  },
+  {
+    "id": "pullover",
+    "name": "Floor shoulder flexion",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "overhead",
+      "shoulder",
+      "thoracic"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lie with knees bent. Reach both arms overhead only as far as the ribs remain quiet.",
+    "prepare": "move",
+    "range": {
+      "area": "overhead",
+      "mode": "control"
+    },
+    "floor": true
+  },
+  {
+    "id": "knee-tap",
+    "name": "Bear plank shoulder taps",
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "trunk",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "reps": 8,
+    "demand": 2,
+    "cue": "On hands and toes, knees low, alternate touching the opposite shoulder without turning the hips.",
+    "family": "ground"
+  },
+  {
+    "id": "pull-through",
+    "name": "Plank pull-through",
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "trunk",
+      "pull"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "reps": 6,
+    "demand": 2,
+    "cue": "Set the feet wide and drag a light bell to the other side. Alternate arms on the floor."
+  },
+  {
+    "id": "hinge-row",
+    "loadFrom": "row",
+    "name": "Kickstand row",
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "pull",
+      "grip",
+      "hinge"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 6,
+    "demand": 2,
+    "cue": "Stagger the feet, brace on the front thigh and row with the free arm. Keep the torso still.",
+    "family": "row"
+  },
+  {
+    "id": "reverse-drag",
+    "name": "Prone pull-down",
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "pull",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 8,
+    "demand": 1,
+    "cue": "Lie face down with arms long. Draw both elbows toward the ribs, pause and reach again."
+  },
+  {
+    "id": "kickstand",
+    "name": "Kickstand deadlift",
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "hinge",
+      "hip"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 6,
+    "demand": 2,
+    "cue": "Put most weight through the front foot. Hold the bell in the opposite hand and hinge slowly.",
+    "family": "hinge"
+  },
+  {
+    "id": "suitcase-deadlift",
+    "name": "Suitcase deadlift",
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "trunk",
+      "hinge",
+      "grip"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 5,
+    "demand": 1,
+    "cue": "Place the bell beside one foot. Stand up without leaning toward or away from it.",
+    "family": "hinge"
+  },
+  {
+    "id": "tempo-squat",
+    "loadFrom": "goblet",
+    "name": "Tempo goblet squat",
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "squat",
+      "legs",
+      "trunk"
+    ],
+    "bells": 1,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 4,
+    "demand": 2,
+    "cue": "Count three down, pause briefly, then stand with the feet planted.",
+    "family": "squat"
+  },
+  {
+    "id": "reverse-rack",
+    "name": "Reverse lunge in rack",
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "rack",
+      "legs",
+      "hip"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 5,
+    "demand": 2,
+    "cue": "Hold the bell on the working side. Step back with the other foot and rise through the front leg.",
+    "family": "lunge"
+  },
+  {
+    "id": "tall-press",
+    "loadFrom": "press",
+    "name": "Tall-kneeling press",
+    "roles": [
+      "strength"
+    ],
+    "patterns": [
+      "press",
+      "trunk",
+      "overhead"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 4,
+    "demand": 2,
+    "cue": "Keep hips extended and ribs quiet. Press without leaning back.",
+    "family": "press"
+  },
+  {
+    "id": "seated-press",
+    "name": "Seated floor press overhead",
+    "roles": [
+      "strength"
+    ],
+    "patterns": [
+      "press",
+      "trunk",
+      "overhead"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 3,
+    "demand": 3,
+    "cue": "Sit tall with legs comfortably apart. Use an easy bell and keep the torso still.",
+    "family": "press"
+  },
+  {
+    "id": "swing-reset",
+    "loadFrom": "two-hand",
+    "name": "Dead-stop swing",
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "hinge",
+      "grip"
+    ],
+    "bells": 1,
+    "side": "both",
+    "counter": "swing",
+    "reps": 6,
+    "demand": 2,
+    "cue": "Hike, swing once with two hands, then park the bell fully before resetting.",
+    "family": "hinge"
+  },
+  {
+    "id": "fast-march",
+    "name": "Cross-body knee drive",
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "trunk",
+      "aerobic",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "reps": 14,
+    "demand": 1,
+    "cue": "Stand tall and alternate bringing each knee toward the opposite hand at an even pace.",
+    "family": "locomotion"
+  },
+  {
+    "id": "bear",
+    "name": "Bear crawl",
+    "roles": [
+      "conditioning",
+      "support"
+    ],
+    "patterns": [
+      "trunk",
+      "shoulder",
+      "aerobic"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 2,
+    "cue": "Keep knees close to the floor. Take short opposite-hand-and-foot steps forward and back.",
+    "family": "ground"
+  },
+  {
+    "id": "sit-through",
+    "name": "Slow sit-through",
+    "roles": [
+      "conditioning",
+      "support"
+    ],
+    "patterns": [
+      "hip",
+      "trunk",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "reps": 6,
+    "demand": 2,
+    "cue": "From all fours, lift one hand and slide the opposite leg under the body. Return with control.",
+    "family": "ground"
+  },
+  {
+    "id": "half-get-up",
+    "name": "Half get-up to elbow",
+    "roles": [
+      "support"
+    ],
+    "patterns": [
+      "trunk",
+      "shoulder",
+      "overhead"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 3,
+    "demand": 3,
+    "cue": "Work only through a familiar unloaded path first. Roll toward the opposite elbow and reverse."
+  },
+  {
+    "id": "clean-pause",
+    "loadFrom": "clean",
+    "name": "Clean with rack pause",
+    "roles": [
+      "sport"
+    ],
+    "patterns": [
+      "grip",
+      "hinge",
+      "rack"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "reps": 6,
+    "rpm": 8,
+    "demand": 1,
+    "cue": "Clean softly, take a complete breath in the rack, then cast into the next rep.",
+    "specificity": 0.2,
+    "family": "clean"
+  },
+  {
+    "id": "jerk-pause",
+    "loadFrom": "jerk",
+    "name": "Jerk with paused first dip",
+    "aliases": [
+      "Jerk with Pause in First Dip"
+    ],
+    "roles": [
+      "sport"
+    ],
+    "patterns": [
+      "legs",
+      "overhead",
+      "rack"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "lockout",
+    "reps": 6,
+    "rpm": 8,
+    "demand": 2,
+    "cue": "Pause briefly in the first dip. Drive through the floor and stand fully before lowering.",
+    "specificity": 0.55,
+    "family": "jerk"
+  },
+  {
+    "id": "snatch-pause",
+    "loadFrom": "snatch",
+    "name": "Snatch with fixation pause",
+    "roles": [
+      "sport"
+    ],
+    "patterns": [
+      "hinge",
+      "grip",
+      "overhead"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "lockout",
+    "reps": 8,
+    "rpm": 10,
+    "demand": 2,
+    "cue": "Use a light bell. Make the top position visibly still for two counts on each rep.",
+    "specificity": 0.55,
+    "family": "snatch"
+  },
+  {
+    "id": "rack-squat",
+    "name": "Single rack squat",
+    "roles": [
+      "support",
+      "conditioning"
+    ],
+    "patterns": [
+      "rack",
+      "squat",
+      "legs"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 5,
+    "demand": 1,
+    "cue": "Keep the bell close to the chest. Let the hips and knees bend together. Stand tall before the next rep.",
+    "family": "squat"
+  },
+  {
+    "id": "abc-one",
+    "name": "Single-bell ABC",
+    "aliases": [
+      "OA ABC"
+    ],
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "press",
+      "rack",
+      "overhead",
+      "squat",
+      "hinge"
+    ],
+    "bells": 1,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 1,
+    "demand": 2,
+    "cue": "Set down before changing hands if needed. Stay crisp on the press and keep the bell close in the squats.",
+    "complex": [
+      {
+        "id": "clean-press",
+        "reps": 1,
+        "side": "first"
+      },
+      {
+        "id": "clean-press",
+        "reps": 1,
+        "side": "second"
+      },
+      {
+        "id": "rack-squat",
+        "reps": 2,
+        "side": "second"
+      },
+      {
+        "id": "rack-squat",
+        "reps": 2,
+        "side": "first"
+      }
+    ]
+  },
+  {
+    "id": "hinge-sequence",
+    "name": "Deadlift, swing & squat",
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "hinge",
+      "grip",
+      "squat",
+      "legs"
+    ],
+    "bells": 1,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 1,
+    "demand": 2,
+    "cue": "Use a single bell. Park it between movements to reset your grip. Stop if the swing loses its snap.",
+    "complex": [
+      {
+        "id": "deadlift",
+        "reps": 3
+      },
+      {
+        "id": "two-hand",
+        "reps": 6
+      },
+      {
+        "id": "goblet",
+        "reps": 3
+      }
+    ],
+    "family": "hinge"
+  },
+  {
+    "id": "row-clean-squat",
+    "name": "Row, clean & squat",
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "hinge",
+      "grip",
+      "squat",
+      "pull",
+      "rack"
+    ],
+    "bells": 1,
+    "side": "alternate",
+    "counter": "disabled",
+    "reps": 1,
+    "demand": 2,
+    "cue": "Work one side for the whole interval. Park the bell between movements. The next interval uses the other side.",
+    "complex": [
+      {
+        "id": "row",
+        "reps": 3
+      },
+      {
+        "id": "clean",
+        "reps": 2
+      },
+      {
+        "id": "rack-squat",
+        "reps": 2
+      }
+    ]
+  },
+  {
+    "id": "double-sequence",
+    "name": "Double clean, press & squat",
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "hinge",
+      "grip",
+      "press",
+      "overhead",
+      "rack",
+      "squat"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "disabled",
+    "reps": 1,
+    "demand": 3,
+    "ambiguous": true,
+    "cue": "Choose a pair you can press smoothly. Keep the rack quiet. Take the remaining time to recover.",
+    "complex": [
+      {
+        "id": "double-clean",
+        "reps": 2
+      },
+      {
+        "id": "double-press",
+        "reps": 1
+      },
+      {
+        "id": "front-squat",
+        "reps": 3
+      }
+    ]
+  },
+  {
+    "id": "easy-step",
+    "name": "Step touch with arm swings",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "aerobic",
+      "legs",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Step from side to side. Let your arms swing comfortably as you increase the pace.",
+    "prepare": "pulse"
+  },
+  {
+    "id": "brisk-walk",
+    "name": "Brisk walk or march",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "aerobic",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Start at a walk. Gradually pick up the pace while keeping a conversation easy.",
+    "prepare": "pulse"
+  },
+  {
+    "id": "heel-tap",
+    "name": "Alternating heel digs",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "aerobic",
+      "legs",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Tap one heel forward at a time and swing the opposite arm. Keep it low impact.",
+    "prepare": "pulse"
+  },
+  {
+    "id": "side-march",
+    "name": "Lateral march",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "aerobic",
+      "legs",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Take a few steps each way and keep moving. Build from easy to brisk without jumping.",
+    "prepare": "pulse"
+  },
+  {
+    "id": "free-rack",
+    "name": "Rack and breathe",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "rack",
+      "grip",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Bring empty hands into the rack. Relax the grip and take a smooth breath as you reset.",
+    "prepare": "move"
+  },
+  {
+    "id": "finger-waves",
+    "name": "Hand and wrist waves",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "grip",
+      "rack"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Open the fingers fully, close them softly, then circle both wrists. Stay in an easy range.",
+    "prepare": "move"
+  },
+  {
+    "id": "dip-drive",
+    "name": "Unloaded dip and stand",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "ankle",
+      "legs",
+      "rack",
+      "squat"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "With empty hands in rack, bend knees a little, then stand tall. Keep heels down and torso upright.",
+    "prepare": "prime"
+  },
+  {
+    "id": "wall-tap",
+    "name": "Hip hinge to wall",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "hip",
+      "hinge"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Face away from a nearby wall. Soften your knees and send your hips back to tap it.",
+    "prepare": "prime"
+  },
+  {
+    "id": "empty-swing",
+    "name": "Pendulum drill",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "hip",
+      "hinge",
+      "grip"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "With empty hands, let the arms follow your hip hinge. Stand tall before the arms float.",
+    "prepare": "prime"
+  },
+  {
+    "id": "rack-pattern",
+    "name": "Clean path without weight",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "hinge",
+      "grip",
+      "rack"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse the hinge and bring the hand through an imaginary handle. Finish quietly in rack.",
+    "prepare": "prime"
+  },
+  {
+    "id": "overhead-path",
+    "name": "Reach and pause",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "press",
+      "shoulder",
+      "overhead"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Reach both arms up, pause briefly without arching, then bring the elbows back down.",
+    "prepare": "prime"
+  },
+  {
+    "id": "calf-rock",
+    "name": "Standing ankle rocks",
+    "roles": [
+      "prep",
+      "mobility"
+    ],
+    "patterns": [
+      "ankle",
+      "squat",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "With one foot forward, move the knee over the foot and back. Keep the heel in contact.",
+    "prepare": "move",
+    "range": {
+      "area": "ankle",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "squat-pattern",
+    "name": "Slow air squat",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "legs",
+      "ankle",
+      "squat",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lower for three counts. Use a comfortable depth and stand smoothly.",
+    "prepare": "prime"
+  },
+  {
+    "id": "wall-press",
+    "name": "Wall push-up",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "press",
+      "shoulder",
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Set your hands against the wall at chest height. Keep a straight body through a few easy reps.",
+    "prepare": "prime"
+  },
+  {
+    "id": "tall-brace",
+    "name": "Standing brace and breathe",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "trunk",
+      "breath"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Use a soft brace. Take slow breaths while keeping ribs and hips stacked.",
+    "prepare": "prime"
+  },
+  {
+    "id": "quiet-walk",
+    "name": "Easy walk and breathe",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "breath",
+      "aerobic"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Slow your steps gradually. Take more time before the floor drills if your breathing is still laboured."
+  },
+  {
+    "id": "standing-hip",
+    "name": "Standing hip flexor stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Take a short split stance. Gently tuck the pelvis and tighten the back glute. Change sides halfway.",
+    "range": {
+      "area": "hip-extension",
+      "mode": "hold",
+      "sideCue": "Step your {side} leg back into a short split stance. Tuck the pelvis gently and tighten the rear glute without leaning back."
+    }
+  },
+  {
+    "id": "reach-back",
+    "name": "Controlled hip extension",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Hold a wall lightly. Bring one leg just behind you without leaning forward or arching. Move slowly, then switch.",
+    "range": {
+      "area": "hip-extension",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "bridge-control",
+    "name": "Slow glute bridge",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Keep your ribs quiet. Raise the hips until the trunk and thighs line up, pause, then lower slowly.",
+    "range": {
+      "area": "hip-extension",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "lat-side",
+    "name": "Single-arm wall lat stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "overhead",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Place one hand high on a wall and shift the hips back. Keep a gentle stretch along your side. Switch halfway.",
+    "range": {
+      "area": "overhead",
+      "mode": "hold",
+      "sideCue": "Place your {side} hand high on a wall. Shift the hips back with your ribs quiet until you feel a gentle stretch down that side."
+    }
+  },
+  {
+    "id": "lift-off",
+    "name": "Wall slide with lift-off",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "overhead",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Slide both arms up the wall. Lift the hands just clear if you can keep your ribs still. Return slowly.",
+    "range": {
+      "area": "overhead",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "ankle-hold",
+    "name": "Bent-knee calf stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "ankle",
+      "squat",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Face the wall. Bend the back knee slightly, keeping its heel down. Hold a mild stretch and change sides halfway.",
+    "range": {
+      "area": "ankle",
+      "mode": "hold",
+      "sideCue": "With your {side} foot behind you, face a wall for support. Bend the back knee slightly, keeping its heel down. Hold a mild stretch."
+    }
+  },
+  {
+    "id": "ankle-control",
+    "name": "Heel-down knee drive",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "ankle",
+      "squat"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "From a split stance slowly move the front knee forward, pause and return. Keep the heel down. Change sides halfway.",
+    "range": {
+      "area": "ankle",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "hamstring-wall",
+    "name": "Supine hamstring stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "hinge"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "On your back, hold one thigh and slowly straighten the knee until you feel mild tension. Hold. Switch halfway.",
+    "range": {
+      "area": "hip-flexion",
+      "mode": "hold",
+      "sideCue": "Lie on your back. Support your {side} thigh and slowly straighten that knee until you feel mild tension. Keep breathing."
+    }
+  },
+  {
+    "id": "hamstring-stand",
+    "name": "Standing hamstring stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "hinge"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Set one heel forward with a soft knee. Hinge back until the back of the thigh feels a gentle stretch. Hold, then swap.",
+    "range": {
+      "area": "hip-flexion",
+      "mode": "hold",
+      "sideCue": "Set your {side} heel forward with a soft knee. Send the hips back, keeping the trunk steady. Stop at a gentle stretch behind that thigh."
+    }
+  },
+  {
+    "id": "leg-lower",
+    "name": "Active leg raise",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "hinge"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lie on your back. Lift and lower one leg slowly without moving the other thigh or pelvis. Switch sides halfway.",
+    "range": {
+      "area": "hip-flexion",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "chest-open",
+    "name": "Side-lying chest opener",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "thoracic",
+      "shoulder",
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lie on your side with knees together. Rotate the rib cage back with the top arm. Keep the knees still and stop at a gentle stretch. Hold, then change sides.",
+    "range": {
+      "area": "rotation",
+      "mode": "hold",
+      "sideCue": "Lie with the {side} side on top, knees together. Let the top arm and ribs turn back gently. Keep the knees still."
+    }
+  },
+  {
+    "id": "wall-chest",
+    "name": "Wall chest stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "thoracic",
+      "shoulder",
+      "press"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rest one forearm on a wall below shoulder height. Turn slightly away until tension is gentle. Hold, then switch."
+  },
+  {
+    "id": "turn-control",
+    "name": "Seated upper-back turn",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "thoracic",
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Sit tall and keep hips still. Slowly turn from the upper back, return to centre and repeat. Change sides halfway.",
+    "range": {
+      "area": "rotation",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "shadow-snatch",
+    "name": "Unloaded snatch",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "overhead",
+      "grip",
+      "hinge"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse the snatch slowly without a bell. Use an easy range. Pause and reset before repeating.",
+    "prepare": "practise",
+    "rehearses": [
+      "snatch",
+      "snatch-pause",
+      "half-snatch"
+    ]
+  },
+  {
+    "id": "drill-snatch",
+    "name": "Light snatch rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "overhead",
+      "grip",
+      "hinge"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Keep the bell close and finish still overhead. For a half snatch, return through rack. Pause between reps.",
+    "prepare": "practise",
+    "rehearses": [
+      "snatch",
+      "snatch-pause",
+      "half-snatch"
+    ],
+    "reps": 4
+  },
+  {
+    "id": "shadow-cycle",
+    "name": "Unloaded long cycle",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "hinge",
+      "grip"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse the long cycle slowly without a bell. Use an easy range. Pause and reset before repeating.",
+    "prepare": "practise",
+    "rehearses": [
+      "oalc",
+      "long-cycle"
+    ]
+  },
+  {
+    "id": "drill-cycle",
+    "name": "Light long cycle rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "hinge",
+      "grip"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Settle the clean. Dip, drive and receive with a quiet rack on the way down.",
+    "prepare": "practise",
+    "rehearses": [
+      "oalc"
+    ],
+    "reps": 4
+  },
+  {
+    "id": "drill-pair-cycle",
+    "name": "Double long cycle rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "hinge",
+      "grip"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Settle the clean. Dip, drive and receive with a quiet rack on the way down.",
+    "prepare": "practise",
+    "rehearses": [
+      "long-cycle"
+    ],
+    "reps": 2
+  },
+  {
+    "id": "shadow-jerk",
+    "name": "Unloaded jerk",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse the jerk slowly without a bell. Use an easy range. Pause and reset before repeating.",
+    "prepare": "practise",
+    "rehearses": [
+      "jerk",
+      "jerk-pause",
+      "double-jerk"
+    ]
+  },
+  {
+    "id": "drill-jerk",
+    "name": "Light jerk rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "legs"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Feel the first dip, drive up, then receive with a small second dip. Stand before lowering.",
+    "prepare": "practise",
+    "rehearses": [
+      "jerk",
+      "jerk-pause"
+    ],
+    "reps": 4
+  },
+  {
+    "id": "drill-pair-jerk",
+    "name": "Double jerk rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "legs"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Feel the first dip, drive up, then receive with a small second dip. Stand before lowering.",
+    "prepare": "practise",
+    "rehearses": [
+      "double-jerk"
+    ],
+    "reps": 2
+  },
+  {
+    "id": "shadow-drive",
+    "name": "Unloaded dip and drive",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse the dip and drive slowly without a bell. Use an easy range. Pause and reset before repeating.",
+    "prepare": "practise",
+    "rehearses": [
+      "push-press",
+      "bumps",
+      "rack-dip"
+    ]
+  },
+  {
+    "id": "drill-drive",
+    "name": "Light dip and drive rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "legs"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Settle in rack and make a small vertical dip. Practise the finish only if your lift includes it.",
+    "prepare": "practise",
+    "rehearses": [
+      "push-press",
+      "rack-dip"
+    ],
+    "reps": 4
+  },
+  {
+    "id": "drill-pair-drive",
+    "name": "Double dip and drive rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "overhead",
+      "rack",
+      "legs"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Try a small vertical dip and a smooth leg drive. Keep the rack connected.",
+    "prepare": "practise",
+    "rehearses": [
+      "bumps"
+    ],
+    "reps": 2
+  },
+  {
+    "id": "shadow-clean",
+    "name": "Unloaded clean",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "rack",
+      "hinge",
+      "grip"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse the clean slowly without a bell. Use an easy range. Pause and reset before repeating.",
+    "prepare": "practise",
+    "rehearses": [
+      "clean",
+      "clean-pause",
+      "double-clean"
+    ]
+  },
+  {
+    "id": "drill-clean",
+    "name": "Light clean rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "rack",
+      "hinge",
+      "grip"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Hinge, guide the hand through and pause in rack. Put the bell down between attempts.",
+    "prepare": "practise",
+    "rehearses": [
+      "clean",
+      "clean-pause"
+    ],
+    "reps": 4
+  },
+  {
+    "id": "drill-pair-clean",
+    "name": "Double clean rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "rack",
+      "hinge",
+      "grip"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Hinge, guide the hand through and pause in rack. Put the bell down between attempts.",
+    "prepare": "practise",
+    "rehearses": [
+      "double-clean"
+    ],
+    "reps": 2
+  },
+  {
+    "id": "shadow-press",
+    "name": "Unloaded press",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "press",
+      "overhead",
+      "rack"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse the press slowly without a bell. Use an easy range. Pause and reset before repeating.",
+    "prepare": "practise",
+    "rehearses": [
+      "press",
+      "double-press",
+      "kneeling-press",
+      "pause-press",
+      "tall-press",
+      "seated-press"
+    ]
+  },
+  {
+    "id": "drill-press",
+    "name": "Light press rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "press",
+      "overhead",
+      "rack"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Use the same press position as your set. If it starts with a clean, include it. Stay upright and stop early.",
+    "prepare": "practise",
+    "rehearses": [
+      "press",
+      "kneeling-press",
+      "pause-press",
+      "tall-press",
+      "seated-press"
+    ],
+    "reps": 4
+  },
+  {
+    "id": "drill-pair-press",
+    "name": "Double press rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "press",
+      "overhead",
+      "rack"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Use the position of your press. Move without leg drive or leaning back. Leave plenty in reserve.",
+    "prepare": "practise",
+    "rehearses": [
+      "double-press"
+    ],
+    "reps": 2
+  },
+  {
+    "id": "shadow-floor",
+    "name": "Unloaded floor press",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "press",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse the floor press slowly without a bell. Use an easy range. Pause and reset before repeating.",
+    "prepare": "practise",
+    "rehearses": [
+      "floor-press"
+    ]
+  },
+  {
+    "id": "drill-floor",
+    "name": "Light floor press rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "press",
+      "shoulder"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse lying down. Pause gently on the floor, then press in a straight line.",
+    "prepare": "practise",
+    "rehearses": [
+      "floor-press"
+    ],
+    "reps": 4
+  },
+  {
+    "id": "shadow-hinge",
+    "name": "Unloaded hinge",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "hip",
+      "hinge"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse the hinge slowly without a bell. Use an easy range. Pause and reset before repeating.",
+    "prepare": "practise",
+    "rehearses": [
+      "swing",
+      "two-hand",
+      "deadlift",
+      "swing-reset",
+      "kickstand",
+      "suitcase-deadlift",
+      "hinge-sequence"
+    ]
+  },
+  {
+    "id": "drill-hinge",
+    "name": "Light deadlift rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "hip",
+      "hinge"
+    ],
+    "bells": 1,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Begin with an easy deadlift. For swings, rehearse the backswing then park the bell after a controlled swing.",
+    "prepare": "practise",
+    "rehearses": [
+      "swing",
+      "two-hand",
+      "deadlift",
+      "swing-reset",
+      "kickstand",
+      "suitcase-deadlift",
+      "hinge-sequence"
+    ],
+    "reps": 2
+  },
+  {
+    "id": "shadow-squat",
+    "name": "Unloaded squat",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "squat",
+      "ankle",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Use the same stance as in your working set. Practise a few easy squats without weight. Pause, breathe and reset between reps.",
+    "prepare": "practise",
+    "rehearses": [
+      "goblet",
+      "squat",
+      "rack-squat",
+      "front-squat",
+      "tempo-squat"
+    ]
+  },
+  {
+    "id": "drill-squat",
+    "name": "Light goblet squat rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "squat",
+      "ankle",
+      "legs"
+    ],
+    "bells": 1,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Sit down between the hips and stand smoothly. Check a comfortable depth.",
+    "prepare": "practise",
+    "rehearses": [
+      "goblet",
+      "rack-squat",
+      "tempo-squat"
+    ],
+    "reps": 2
+  },
+  {
+    "id": "drill-pair-squat",
+    "name": "Double squat rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "squat",
+      "ankle",
+      "legs"
+    ],
+    "bells": 2,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Sit down between the hips and stand smoothly. Check a comfortable depth.",
+    "prepare": "practise",
+    "rehearses": [
+      "front-squat"
+    ],
+    "reps": 2
+  },
+  {
+    "id": "shadow-row",
+    "name": "Unloaded row",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "pull",
+      "grip"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse the row slowly without a bell. Use an easy range. Pause and reset before repeating.",
+    "prepare": "practise",
+    "rehearses": [
+      "row",
+      "hinge-row"
+    ]
+  },
+  {
+    "id": "drill-row",
+    "name": "Light row rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "pull",
+      "grip"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Start with a steady torso. Draw the elbow back and reset without twisting.",
+    "prepare": "practise",
+    "rehearses": [
+      "row",
+      "hinge-row"
+    ],
+    "reps": 4
+  },
+  {
+    "id": "quick-walk",
+    "name": "Brisk walk",
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "aerobic",
+      "locomotion",
+      "hip",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Walk a clear path or walk in place. Maintain a pace that lets you finish a full sentence. Ease off if speech breaks up.",
+    "family": "locomotion"
+  },
+  {
+    "id": "lateral-steps",
+    "name": "Lateral step and tap",
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "aerobic",
+      "locomotion",
+      "ankle",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Take two low side steps and tap, then return. Keep your feet parallel. Pick a pace you can sustain while talking.",
+    "family": "locomotion"
+  },
+  {
+    "id": "box-step",
+    "name": "Four-way steps",
+    "roles": [
+      "conditioning"
+    ],
+    "patterns": [
+      "aerobic",
+      "locomotion",
+      "ankle",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Step forward, across, back and together. Reverse every few steps. Keep the movement smooth and leave space to turn.",
+    "family": "locomotion"
+  },
+  {
+    "id": "thread-hold",
+    "name": "Supported rotation hold",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "thoracic",
+      "shoulder",
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "On all fours, slide one arm underneath and rest your forearm on the ground. Keep hips level. Hold a gentle turn and switch halfway.",
+    "range": {
+      "area": "rotation",
+      "mode": "hold",
+      "sideCue": "On all fours, slide your {side} arm under your chest and rest that forearm on the ground. Keep your hips level and hold a gentle turn."
+    }
+  },
+  {
+    "id": "kneeling-lat",
+    "name": "Kneeling overhead stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "overhead",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "From hands and knees, reach forward with both hands. Ease the hips back until the sides of the upper back gently lengthen. Breathe freely.",
+    "range": {
+      "area": "overhead",
+      "mode": "hold"
+    }
+  },
+  {
+    "id": "floor-lat",
+    "name": "Side reach on the floor",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "overhead",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Kneel with hands resting ahead of you. Walk both hands slightly to one side. Hold a gentle stretch along the other side. Change sides halfway.",
+    "range": {
+      "area": "overhead",
+      "mode": "hold",
+      "sideCue": "From hands and knees, reach forward. Walk your hands away from the {side} side to lengthen it gently. Keep breathing."
+    }
+  },
+  {
+    "id": "prone-overhead",
+    "name": "Prone overhead reach",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "overhead",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lie face down with forehead supported. Slide both arms forward as far as comfortable. Keep the ribs quiet and slide back.",
+    "range": {
+      "area": "overhead",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "low-lunge-control",
+    "name": "Controlled split stance",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "In a short split stance, gently tuck the pelvis. Move slowly forward and back over the front foot. Change sides halfway.",
+    "range": {
+      "area": "hip-extension",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "hinge-slide",
+    "name": "Controlled wall hinge",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "hinge"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "With soft knees a small step from the wall, reach the hips back to touch it. Stand tall. Adjust distance to keep the back still.",
+    "range": {
+      "area": "hip-flexion",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "knee-extend",
+    "name": "Active knee extension",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip",
+      "hinge"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lie on your back. Support one thigh with your hands. Slowly extend the knee to a comfortable limit, then bend. Change sides halfway.",
+    "range": {
+      "area": "hip-flexion",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "seated-turn",
+    "name": "Seated rotation hold",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "thoracic",
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Sit tall, arms folded and feet still. Turn your ribs slightly without moving the pelvis. Hold a comfortable position. Switch halfway.",
+    "range": {
+      "area": "rotation",
+      "mode": "hold",
+      "sideCue": "Sit tall with arms folded. Turn your ribs toward the {side} side without moving the pelvis. Stay in a comfortable range."
+    }
+  },
+  {
+    "id": "glute-hold",
+    "name": "Supine glute stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "hip-rotation",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lie on your back. With hands behind one thigh, gently guide the knee toward the opposite shoulder. Keep the pelvis down, avoid pinching and switch halfway.",
+    "range": {
+      "area": "hip-turn",
+      "mode": "hold",
+      "sideCue": "On your back, hold your {side} thigh from behind and guide the knee toward your opposite shoulder. Keep your pelvis down. Stop before any pinch."
+    }
+  },
+  {
+    "id": "cross-body",
+    "name": "Standing cross-body stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "scapula",
+      "shoulder",
+      "rack"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Relax the shoulder. Support the upper arm with your other hand and guide it across your chest at a comfortable height. Stop if it pinches. Change arms halfway.",
+    "range": {
+      "area": "rack-reach",
+      "mode": "hold",
+      "sideCue": "Relax your {side} shoulder. Support that arm above the elbow and slowly guide it across your chest. Stop before any pinch."
+    }
+  },
+  {
+    "id": "cross-body-floor",
+    "name": "Supine cross-body stretch",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "scapula",
+      "shoulder",
+      "rack"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lie on your back. Bring one relaxed arm across your chest with gentle support above the elbow. Do not twist your trunk. Change arms halfway.",
+    "range": {
+      "area": "rack-reach",
+      "mode": "hold",
+      "sideCue": "Lie on your back. Bring your {side} arm across your chest with gentle support above the elbow. Keep your trunk still."
+    }
+  },
+  {
+    "id": "scap-reach",
+    "name": "Supine shoulder blade reach",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "scapula",
+      "shoulder"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lie on your back, arms pointing to the ceiling. Slowly reach your hands up by moving the shoulder blades, then lower gently. Keep your elbows straight.",
+    "range": {
+      "area": "rack-reach",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "rack-reach",
+    "name": "Unloaded rack reach",
+    "roles": [
+      "mobility"
+    ],
+    "patterns": [
+      "scapula",
+      "shoulder",
+      "rack",
+      "breath"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Stand in your usual stance. Reach forward, bend your arms and let your elbows settle in a comfortable rack. Take two easy breaths, release and repeat.",
+    "range": {
+      "area": "rack-reach",
+      "mode": "control"
+    }
+  },
+  {
+    "id": "split-stance",
+    "name": "Split stance weight shift",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "legs",
+      "hip",
+      "ankle"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Take a short split stance. Shift your weight slowly onto the front foot and back. Switch feet halfway.",
+    "prepare": "prime"
+  },
+  {
+    "id": "slow-march",
+    "name": "Slow march and balance",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "trunk",
+      "carry",
+      "legs"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Pause briefly on one leg before the next step. Keep the pelvis level and breathe normally.",
+    "prepare": "prime"
+  },
+  {
+    "id": "row-path",
+    "name": "Unloaded elbow sweep",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "pull",
+      "shoulder",
+      "hinge"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Hinge a little and draw your elbows smoothly back toward your pockets. Keep the neck relaxed.",
+    "prepare": "prime"
+  },
+  {
+    "id": "weight-shift",
+    "name": "Quadruped weight shifts",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "trunk",
+      "shoulder",
+      "wrist"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "On hands and knees, shift a little weight from one hand to the other without locking your breath.",
+    "prepare": "prime",
+    "floor": true
+  },
+  {
+    "id": "heel-slide",
+    "name": "Supine heel slide",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "trunk",
+      "hip"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Lie on your back with knees bent. Exhale slowly as one heel slides away. Keep the pelvis quiet and alternate.",
+    "prepare": "prime",
+    "floor": true
+  },
+  {
+    "id": "shadow-lunge",
+    "name": "Shallow split squat",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "legs",
+      "hip",
+      "squat"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Take a short staggered stance and bend both knees slightly. Do two smooth reps, then rest. Change stance halfway.",
+    "prepare": "practise",
+    "rehearses": [
+      "split-squat",
+      "lunge",
+      "reverse-rack"
+    ],
+    "reps": 4
+  },
+  {
+    "id": "shadow-carry",
+    "name": "Unloaded carry steps",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "carry",
+      "grip",
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Keep one hand by your side or at the rack, as in the main set. Take a few short steps and check the trunk from both sides.",
+    "prepare": "practise",
+    "rehearses": [
+      "carry",
+      "rack-march"
+    ]
+  },
+  {
+    "id": "drill-carry",
+    "name": "Light suitcase carry",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "carry",
+      "grip",
+      "trunk"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Pick up the bell from a hinge. Take three or four smooth steps with the bell by your side. Park it and rest. Change sides halfway.",
+    "prepare": "practise",
+    "rehearses": [
+      "carry"
+    ]
+  },
+  {
+    "id": "drill-rack-walk",
+    "name": "Light rack march",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "carry",
+      "rack",
+      "trunk"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Clean to a comfortable rack and take three or four quiet steps. Set down, rest, then change sides halfway.",
+    "prepare": "practise",
+    "rehearses": [
+      "rack-march"
+    ]
+  },
+  {
+    "id": "shadow-jump",
+    "name": "Low jump and stick",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "ankle",
+      "legs",
+      "squat",
+      "impact"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 3,
+    "cue": "Use two small two-foot jumps. Pause after each landing to check balance and foot contact. Leave the remaining time for rest.",
+    "prepare": "practise",
+    "rehearses": [
+      "jump"
+    ],
+    "reps": 2
+  },
+  {
+    "id": "shadow-push-up",
+    "name": "Short push-up rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "press",
+      "shoulder",
+      "trunk"
+    ],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Try two easy reps with hands on a stable raised surface or knees on the floor. Keep the trunk steady, then rest.",
+    "prepare": "practise",
+    "rehearses": [
+      "push-up"
+    ],
+    "reps": 2,
+    "floor": true
+  },
+  {
+    "id": "shadow-clean-press",
+    "name": "Unloaded clean and press",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "hinge",
+      "press",
+      "rack",
+      "overhead"
+    ],
+    "bells": 0,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Rehearse the clean, pause in rack and press with the legs still. Check the return and change arms halfway.",
+    "prepare": "practise",
+    "rehearses": [
+      "clean-press"
+    ]
+  },
+  {
+    "id": "drill-clean-press",
+    "name": "Light clean and press rehearsal",
+    "roles": [
+      "prep"
+    ],
+    "patterns": [
+      "hinge",
+      "press",
+      "rack",
+      "overhead"
+    ],
+    "bells": 1,
+    "side": "switch",
+    "counter": "disabled",
+    "demand": 1,
+    "cue": "Clean each rep and settle before pressing without leg drive. Put the bell down and rest before changing arms.",
+    "prepare": "practise",
+    "rehearses": [
+      "clean-press"
+    ],
+    "reps": 4
+  }
+]

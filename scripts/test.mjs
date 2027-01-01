@@ -7,7 +7,10 @@ const dir = await mkdtemp(join(tmpdir(), 'kb-suite-tests-'))
 try {
   const outfile = join(dir, 'tests.mjs')
   await build({
-    entryPoints: ['tests/index.ts'], bundle: true, platform: 'node', format: 'esm', outfile,
+    entryPoints: [process.argv.includes('--edit-evaluation') ? 'tests/wod-edit-evaluation.ts' :
+      process.argv.includes('--wod-evaluation') ? 'tests/wod-evaluation.ts' :
+      process.argv.includes('--load-evaluation') ? 'tests/wod-load-evaluation.ts' : 'tests/index.ts'],
+    bundle: true, platform: 'node', format: 'esm', outfile,
     banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
     plugins: [{ name: 'worker-stub', setup(build) {
       build.onResolve({ filter: /\?worker$/ }, () => ({ path: 'worker', namespace: 'test' }))

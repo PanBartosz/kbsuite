@@ -1,13 +1,20 @@
 <script>
-  import { createEventDispatcher } from 'svelte'
   import { modal } from '$lib/actions/modal'
 
-  export let open = false
+  /**
+   * @typedef {Object} Props
+   * @property {() => void} [onClose]
+   * @property {boolean} [open]
+   */
 
-  const dispatch = createEventDispatcher()
+  /** @type {Props} */
+  let {
+    onClose,
+    open = false
+  } = $props();
 
   const close = () => {
-    dispatch('close')
+    onClose?.()
   }
 
   const handleBackdropClick = (event) => {
@@ -23,20 +30,21 @@
     class="modal-backdrop"
     role="dialog"
     aria-modal="true"
+    aria-label="YAML syntax help"
     tabindex="-1"
-    on:click={handleBackdropClick}
-    on:keydown={(event) => {
+    onclick={handleBackdropClick}
+    onkeydown={(event) => {
       if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault()
         close()
       }
     }}
-    use:modal={{ onClose: close }}
+    {@attach modal(() => ({ onClose: close }))}
   >
     <section class="modal" role="document">
       <header class="modal__header">
         <h2>Workout YAML reference</h2>
-        <button type="button" class="modal__close" on:click={close} aria-label="Close">×</button>
+        <button type="button" class="modal__close" onclick={close} aria-label="Close">×</button>
       </header>
       <div class="modal__content">
         <p>
@@ -134,7 +142,7 @@ rounds:
   .modal {
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     max-width: min(720px, 100%);
     max-height: min(90vh, 720px);
     width: 100%;
@@ -188,7 +196,7 @@ rounds:
   pre {
     margin: 0;
     padding: 1rem;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     background: var(--color-surface-deep);
     border: 1px solid var(--color-border);
     overflow-x: auto;

@@ -1,0 +1,244 @@
+{
+  "warmupMinutes": 12,
+  "shortWarmupMinutes": 10,
+  "easyWarmupMinutes": 6,
+  "pulseSeconds": 300,
+  "prepRest": 10,
+  "rehearsalLoad": 0.7,
+  "approachLoad": 0.85,
+  "approachEffort": 6,
+  "approachMinutes": 12,
+  "rangeMinutes": 9,
+  "rangeRest": 10,
+  "sessionsPerWeek": 3,
+  "holdSeconds": 45,
+  "weeklyHoldSeconds": 360,
+  "focusDays": 28,
+  "sportFocusDays": 28,
+  "sportRepeatDays": 7,
+  "sportRepeatWeight": 4,
+  "practiceSeconds": 120,
+  "repsPerSide": 2,
+  "areas": [
+    {
+      "id": "overhead",
+      "name": "Overhead reach",
+      "measurement": "Hand-to-wall gap in cm",
+      "patterns": ["overhead","press","shoulder"],
+      "warmup": ["arm-circles","pullover","slides","thread","scap","wall-press","overhead-path"],
+      "aim": "Reach a quiet overhead position without leaning back.",
+      "check": "Stand with your back to the same wall. Raise one straight arm without moving your ribs. Compare the hand-to-wall gap on each side under the same conditions."
+    },
+    {
+      "id": "hip-extension",
+      "name": "Hip extension",
+      "patterns": ["hip","rack","legs"],
+      "warmup": ["hip","reach","rock","squat-pry","hinge","squat-pattern"],
+      "aim": "Stand tall through the hips in the rack without extending the lower back.",
+      "check": "Use the same half-kneeling stance. Compare how far you can move forward with a level pelvis before your lower back starts to arch."
+    },
+    {
+      "id": "ankle",
+      "name": "Ankle dorsiflexion",
+      "measurement": "Big toe to wall in cm",
+      "patterns": ["ankle","squat","legs"],
+      "warmup": ["calf-rock","ankle","pry","dip-drive","squat-pattern","squat-pry"],
+      "aim": "Keep the whole foot down as the knee travels forward in the dip or squat.",
+      "check": "Barefoot, face the wall and touch your knee to it without raising your heel. Record the furthest big-toe distance in cm on each side. Use the same stance and surface."
+    },
+    {
+      "id": "hip-flexion",
+      "name": "Hinge range",
+      "patterns": ["hinge","hip"],
+      "warmup": ["hip","rock","reach","hinge","wall-tap","empty-swing"],
+      "aim": "Find a controlled backswing with movement at the hips.",
+      "check": "Film an unloaded hinge from the side with the same stance and soft knees. Compare where the hip stops moving before the back changes shape."
+    },
+    {
+      "id": "rotation",
+      "name": "Upper-back rotation",
+      "patterns": ["thoracic","pull","trunk"],
+      "warmup": ["spine","thread","quadruped","arm-circles","tall-brace","scap"],
+      "aim": "Turn through the upper back while keeping the pelvis still.",
+      "check": "Use the same side-lying position each time. With knees stacked, compare how far you can rotate each way before the pelvis follows."
+    },
+    {
+      "id": "rack-reach",
+      "name": "Rack reach",
+      "patterns": ["rack","scapula"],
+      "warmup": ["free-rack","arm-circles","slides","quadruped","scap","wall-press","rack-pattern"],
+      "aim": "Let the shoulder blades move as you bring the elbows forward. Settle into your own rack without forcing elbow contact.",
+      "check": "Film an empty rack from the front using the same stance. Compare how easily the elbows settle with the shoulders relaxed during three easy breaths. Keep the movement pain-free."
+    },
+    {
+      "id": "hip-turn",
+      "name": "Hip rotation",
+      "patterns": ["hip-rotation","squat","stance"],
+      "warmup": ["hip","pry","rock","squat-reach","squat-pry","squat-pattern"],
+      "aim": "Rotate the hips smoothly in a comfortable stance. Keep the knees free of pressure.",
+      "check": "Sitting with hands behind you and feet in the same position, slowly let both knees travel to each side. Compare where the pelvis begins to follow. Stop before any pinching."
+    }
+  ],
+  "skills": [
+    {
+      "id": "locomotion",
+      "name": "Aerobic base",
+      "priority": ["ankle","hip","legs"],
+      "assistance": ["trunk","pull","hip"],
+      "primers": ["squat-pattern","tall-brace"],
+      "cue": "Stay at a sustainable pace. Keep enough breath to finish a sentence."
+    },
+    {
+      "id": "snatch",
+      "name": "Snatch",
+      "priority": ["hinge","overhead","grip"],
+      "assistance": ["trunk","squat","legs"],
+      "primers": ["empty-swing","overhead-path","wall-tap"],
+      "cue": "Keep the arc close and finish each rep with a quiet bell. Reset if the catch starts to slap."
+    },
+    {
+      "id": "cycle",
+      "name": "Long cycle",
+      "priority": ["hinge","rack","overhead","ankle"],
+      "assistance": ["legs","squat","trunk","pull"],
+      "primers": ["rack-pattern","dip-drive","empty-swing"],
+      "cue": "Settle the clean in the rack before driving. Keep the final rep as controlled as the first."
+    },
+    {
+      "id": "jerk",
+      "name": "Jerk",
+      "priority": ["ankle","rack","overhead","legs"],
+      "assistance": ["squat","trunk","pull","hinge"],
+      "primers": ["dip-drive","overhead-path"],
+      "cue": "Keep the first dip vertical. Receive the bell with straight arms and settle before the drop."
+    },
+    {
+      "id": "clean",
+      "name": "Clean and rack",
+      "priority": ["hinge","rack","grip"],
+      "assistance": ["squat","legs","trunk"],
+      "primers": ["rack-pattern","empty-swing"],
+      "cue": "Guide the hand through early and let the bell settle. Take an easy breath in the rack."
+    },
+    {
+      "id": "dip",
+      "name": "Rack and dip",
+      "priority": ["ankle","rack","legs"],
+      "assistance": ["trunk","squat","pull"],
+      "primers": ["dip-drive","squat-pattern"],
+      "cue": "Keep the first dip small and vertical. Return to the rack without pressing overhead."
+    },
+    {
+      "id": "push-press",
+      "name": "Push press",
+      "priority": ["ankle","rack","legs","press","overhead"],
+      "assistance": ["trunk","squat","pull"],
+      "primers": ["dip-drive","overhead-path"],
+      "cue": "Drive once from the legs, then press to finish. Stay tall without a second dip."
+    },
+    {
+      "id": "clean-press",
+      "name": "Clean and strict press",
+      "priority": ["hinge","rack","press","overhead"],
+      "assistance": ["trunk","legs","pull"],
+      "primers": ["rack-pattern","overhead-path","empty-swing","wall-press"],
+      "cue": "Let the clean settle completely in rack. Press with the legs still, then reset before cleaning again."
+    },
+    {
+      "id": "landing",
+      "name": "Landing control",
+      "priority": ["ankle","squat","legs","hip"],
+      "assistance": ["trunk","hip"],
+      "primers": ["squat-pattern","squat-reach","dip-drive"],
+      "cue": "Start with small jumps and a quiet, balanced landing. Rest before the next jump."
+    },
+    {
+      "id": "press",
+      "name": "Press",
+      "priority": ["shoulder","press","overhead","rack"],
+      "assistance": ["pull","squat","legs","trunk"],
+      "primers": ["overhead-path","scap","wall-press"],
+      "cue": "Stay tall and press without leg drive. End each set with a few clean reps in reserve."
+    },
+    {
+      "id": "floor-press",
+      "name": "Floor press",
+      "priority": ["press","shoulder","trunk"],
+      "assistance": ["pull","hinge","legs"],
+      "primers": ["wall-press","scap"],
+      "cue": "Settle the upper arm on the floor between reps. Keep the wrist above the elbow."
+    },
+    {
+      "id": "squat",
+      "name": "Squat",
+      "priority": ["squat","ankle","hip"],
+      "assistance": ["trunk","pull","hinge"],
+      "primers": ["squat-pattern","squat-pry","squat-reach"],
+      "cue": "Keep a stable foot and use a depth you can repeat without rushing."
+    },
+    {
+      "id": "hinge",
+      "name": "Hinge",
+      "priority": ["hinge","hip","grip"],
+      "assistance": ["trunk","squat","press"],
+      "primers": ["wall-tap","empty-swing","hinge"],
+      "cue": "Drive through the hips. Stop the set when the backswing or speed changes."
+    },
+    {
+      "id": "lunge",
+      "name": "Split stance",
+      "priority": ["legs","hip","ankle","squat"],
+      "assistance": ["trunk","hinge","pull"],
+      "primers": ["split-stance","squat-pry","tall-brace"],
+      "cue": "Set a stable stance. Keep the front foot planted and move through a range you can repeat."
+    },
+    {
+      "id": "carry",
+      "name": "Loaded carry",
+      "priority": ["carry","grip","trunk"],
+      "assistance": ["legs","ankle","hip"],
+      "primers": ["tall-brace","slow-march"],
+      "cue": "Stand tall, keep breathing and take short quiet steps. Rest before grip or posture changes."
+    },
+    {
+      "id": "rack-walk",
+      "name": "Front rack march",
+      "priority": ["rack","carry","trunk"],
+      "assistance": ["ankle","legs","hip"],
+      "primers": ["slow-march","tall-brace","rack-pattern"],
+      "cue": "Allow the bell to settle in rack, then take small steps without tipping sideways."
+    },
+    {
+      "id": "row",
+      "name": "Row",
+      "priority": ["pull","grip","hinge"],
+      "assistance": ["trunk","legs","squat"],
+      "primers": ["row-path","wall-tap"],
+      "cue": "Stay balanced through both feet. Guide the elbow back while the shoulders stay level."
+    },
+    {
+      "id": "horizontal-press",
+      "name": "Push-up",
+      "priority": ["shoulder","press","trunk"],
+      "assistance": ["pull","legs","hinge"],
+      "primers": ["wall-press","scap"],
+      "cue": "Keep ribs and hips moving together. Use an easier angle before you lose that position."
+    },
+    {
+      "id": "ground",
+      "name": "Floor support",
+      "priority": ["shoulder","trunk","hip"],
+      "assistance": ["legs","squat"],
+      "primers": ["weight-shift","scap","tall-brace"],
+      "cue": "Move slowly over the supporting arm. Keep control as you take weight off one hand or foot."
+    },
+    {
+      "id": "brace",
+      "name": "Trunk control",
+      "priority": ["trunk","hip"],
+      "assistance": ["pull","squat","legs"],
+      "primers": ["tall-brace","heel-slide"],
+      "cue": "Breathe steadily. Keep the trunk still as the limbs move."
+    }
+  ]
+}

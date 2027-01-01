@@ -24,20 +24,20 @@
     perRound?: any[]
   }
 
-  let items: AnalysisListItem[] = []
-  let loading = false
-  let error = ''
-  let search = ''
+  let items: AnalysisListItem[] = $state([])
+  let loading = $state(false)
+  let error = $state('')
+  let search = $state('')
 
-  let selected: Set<string> = new Set()
-  let analyses: Record<string, SavedAnalysis | null> = {}
-  let analysisErrors: Record<string, string> = {}
+  let selected: Set<string> = $state(new Set())
+  let analyses: Record<string, SavedAnalysis | null> = $state({})
+  let analysisErrors: Record<string, string> = $state({})
 
-  let roundsLimit = 0 // 0 = auto (min across selected)
+  let roundsLimit = $state(0) // 0 = auto (min across selected)
 
-  let chartEl: HTMLDivElement | null = null
-  let chart: any | null = null
-  let echarts: any | null = null
+  let chartEl: HTMLDivElement | null = $state(null)
+  let chart: any | null = $state(null)
+  let echarts: any | null = $state(null)
   let resizeObserver: ResizeObserver | null = null
 
   const getTheme = () => {
@@ -193,14 +193,14 @@
   type HrrDisplayMode = 'delta' | 'percent'
   type HrrSeconds = 30 | 60
 
-  let showPeak = true
-  let showEnd = true
-  let showHrr = true
-  let showTau = false
+  let showPeak = $state(true)
+  let showEnd = $state(true)
+  let showHrr = $state(true)
+  let showTau = $state(false)
 
-  let normalization: NormalizationMode = 'none'
-  let hrrDisplay: HrrDisplayMode = 'delta'
-  let hrrSeconds: HrrSeconds = 60
+  let normalization: NormalizationMode = $state('none')
+  let hrrDisplay: HrrDisplayMode = $state('delta')
+  let hrrSeconds: HrrSeconds = $state(60)
 
   const extractHrrSeries = (analysis: SavedAnalysis | null, n: number, seconds: HrrSeconds) => {
     if (!analysis?.perRound || !Array.isArray(analysis.perRound)) return [] as Array<number | null>
@@ -257,25 +257,25 @@
     return values.map((v) => (v === null || !Number.isFinite(v) ? null : (v - mu) / sd))
   }
 
-  $: filtered = items.filter((it) => {
+  let filtered = $derived(items.filter((it) => {
     const term = (search ?? '').toLowerCase().trim()
     if (!term) return true
     const hay = `${it.title ?? ''} ${it.id}`.toLowerCase()
     return hay.includes(term)
-  })
+  }))
 
-  $: selectedItems = items.filter((it) => selected.has(it.id))
+  let selectedItems = $derived(items.filter((it) => selected.has(it.id)))
 
-  $: availableRoundCounts = selectedItems
+  let availableRoundCounts = $derived(selectedItems
     .map((it) => {
       const a = analyses[it.id]
       const n = Array.isArray(a?.perRound) ? a!.perRound!.length : safeInt((it.block as any)?.rounds)
       return n > 0 ? n : null
     })
-    .filter((n) => n !== null) as number[]
+    .filter((n) => n !== null) as number[])
 
-  $: autoRounds = availableRoundCounts.length ? Math.min(...availableRoundCounts) : 0
-  $: compareRounds = selectedItems.length ? (safeInt(roundsLimit) > 0 ? safeInt(roundsLimit) : autoRounds) : 0
+  let autoRounds = $derived(availableRoundCounts.length ? Math.min(...availableRoundCounts) : 0)
+  let compareRounds = $derived(selectedItems.length ? (safeInt(roundsLimit) > 0 ? safeInt(roundsLimit) : autoRounds) : 0)
 
   const unitFor = (kind: 'bpm' | 'hrr' | 'tau') => {
     if (normalization === 'zscore') return 'z'
@@ -285,7 +285,7 @@
     return normalization === 'delta' ? 'Δbpm' : 'Δbpm'
   }
 
-  $: comparisonRows = selectedItems.map((it) => {
+  let comparisonRows = $derived(selectedItems.map((it) => {
     const a = analyses[it.id] ?? null
     const available = Array.isArray(a?.perRound) ? a!.perRound!.length : safeInt((it.block as any)?.rounds)
     const used = compareRounds ? Math.min(compareRounds, available || 0) : 0
@@ -312,7 +312,7 @@
       slopeHrr: slope(hrr),
       slopeTau: slope(tau)
     }
-  })
+  }))
 
   const legendLabelFor = (it: AnalysisListItem) => `${titleFor(it)} · ${it.id.slice(0, 4)}`
 
@@ -588,24 +588,26 @@
     chart.setOption(buildChartOption(), { notMerge: true })
   }
 
-  $: if (chart && echarts) {
-    void selectedItems
-    void compareRounds
-    void showPeak
-    void showEnd
-    void showHrr
-    void showTau
-    void normalization
-    void hrrDisplay
-    void hrrSeconds
-    void analyses
-    updateChart()
-  }
+  $effect(() => {
+    if (chart && echarts) {
+      void selectedItems
+      void compareRounds
+      void showPeak
+      void showEnd
+      void showHrr
+      void showTau
+      void normalization
+      void hrrDisplay
+      void hrrSeconds
+      void analyses
+      updateChart()
+    }
+  })
 
   onMount(async () => {
     await loadList()
 
-    const mod = await import('echarts')
+    const mod = await import('$lib/hr/echarts')
     echarts = mod
     if (chartEl) {
       chart = echarts.init(chartEl, undefined, { renderer: 'canvas' })
@@ -628,12 +630,12 @@
   <header class="head">
     <div>
       <h1>Interval HR analysis</h1>
-      <p class="muted small">Compare saved interval blocks across workouts (V1 metrics).</p>
+      <p class="muted small">Compare saved intervals across workouts.</p>
     </div>
     <div class="head__actions">
-      <button class="ghost" type="button" on:click={loadList} disabled={loading}>Refresh</button>
-      <button class="ghost" type="button" on:click={selectAllVisible} disabled={!filtered.length}>Select visible</button>
-      <button class="ghost" type="button" on:click={clearSelection} disabled={!selected.size}>Clear</button>
+      <button class="ghost" type="button" onclick={loadList} disabled={loading}>Refresh</button>
+      <button class="ghost" type="button" onclick={selectAllVisible} disabled={!filtered.length}>Select visible</button>
+      <button class="ghost" type="button" onclick={clearSelection} disabled={!selected.size}>Clear</button>
       <a class="ghost link" href="/history">Back to History</a>
     </div>
   </header>
@@ -653,7 +655,7 @@
       <div class="list">
         {#each filtered as it (it.id)}
           <label class="row">
-            <input type="checkbox" checked={selected.has(it.id)} on:change={() => toggle(it.id)} />
+            <input type="checkbox" checked={selected.has(it.id)} onchange={() => toggle(it.id)} />
             <div class="row__main">
               <div class="row__title">{titleFor(it)}</div>
               <div class="row__meta muted tiny">
@@ -717,7 +719,7 @@
             <select
               value={hrrSeconds}
               disabled={!showHrr}
-              on:change={(e) => {
+              onchange={(e) => {
                 const n = Number((e.currentTarget as HTMLSelectElement).value)
                 hrrSeconds = n === 30 ? 30 : 60
               }}
@@ -829,7 +831,7 @@
 
   .panel {
     border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     background: color-mix(in srgb, var(--color-surface-1) 70%, transparent);
     padding: 0.75rem;
     display: flex;
@@ -847,7 +849,7 @@
 
   .panel__head input[type='search'] {
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.45rem 0.6rem;
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -903,7 +905,7 @@
   select,
   input[type='number'] {
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.45rem 0.6rem;
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -922,7 +924,7 @@
     display: flex;
     gap: 0.6rem;
     padding: 0.5rem 0.6rem;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid color-mix(in srgb, var(--color-border) 65%, transparent);
     background: color-mix(in srgb, var(--color-surface-2) 70%, transparent);
   }
@@ -942,7 +944,7 @@
     width: 100%;
     height: 320px;
     border: 1px solid color-mix(in srgb, var(--color-border) 65%, transparent);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--color-surface-1) 70%, transparent);
   }
 
@@ -972,7 +974,7 @@
   .ghost {
     background: transparent;
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.4rem 0.7rem;
     color: var(--color-text-primary);
     cursor: pointer;

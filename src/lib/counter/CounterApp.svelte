@@ -1,20 +1,28 @@
 <script lang="ts">
-  import { createEventDispatcher } from 'svelte'
   import PoseSession from '$lib/counter/components/PoseSession.svelte'
-  import { runState } from '$lib/counter/stores/session'
+  import { runState, type ExerciseId, type PoseStats } from '$lib/counter/stores/session'
   import '$lib/counter/app.css'
   import { repCount, poseStats, exercise } from '$lib/counter/stores/session'
-  let sessionRef: any
-  const dispatch = createEventDispatcher()
-  export let showTips = true
-  export let showControls = true
-  export let hideHeader = false
+  let sessionRef: any = $state()
+  interface Props {
+    onState?: (value: { runState: 'idle' | 'running' | 'paused'; reps: number; poseStats: PoseStats; exercise: ExerciseId }) => void
+    showTips?: boolean;
+    showControls?: boolean;
+    hideHeader?: boolean;
+  }
 
-  $: dispatch('state', {
-    runState: $runState,
-    reps: $repCount,
-    poseStats: $poseStats,
-    exercise: $exercise
+  let {
+    onState,
+    showTips = true, showControls = true, hideHeader = false
+  }: Props = $props();
+
+  $effect(() => {
+    onState?.({
+      runState: $runState,
+      reps: $repCount,
+      poseStats: $poseStats,
+      exercise: $exercise
+    })
   })
 
   export function start() {
@@ -33,10 +41,9 @@
     {#if !hideHeader}
       <div class="panel-head">
         <div>
-          <p class="eyebrow">Live session</p>
           <h2>Rep counter</h2>
         </div>
-        <p class="hint">Choose your movement, then start. Keep your full body in view.</p>
+        <p class="hint">Keep your full body in view.</p>
       </div>
     {/if}
     <PoseSession bind:this={sessionRef} showControls={showControls} />
@@ -47,9 +54,9 @@
       <summary><span class="eyebrow">Tips</span><strong>Get more reliable counts</strong></summary>
       <div class="tips-body">
         <ul>
-          <li>Face the camera (frontal view); keep full body in frame and steady light.</li>
-          <li>Modes: Swing counts hinge-driven swings; Lockout counts overhead lockouts (snatch style).</li>
-          <li>Gestures: T-pose reset (~1s hold); hands low + hinge to switch to Swing; overhead hold to switch to Lockout.</li>
+          <li>Face the camera in steady light. Keep your full body in frame.</li>
+          <li>Swing counts hip hinges. Lockout counts overhead lockouts, including snatches.</li>
+          <li>Hold a T-pose for a second to reset. Hinge with hands low for Swing or hold overhead for Lockout.</li>
           <li>Enable low-FPS mode on mobile if tracking lags.</li>
         </ul>
       </div>

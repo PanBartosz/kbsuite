@@ -1,26 +1,40 @@
 <script lang="ts">
-  import { createEventDispatcher } from 'svelte'
 
-  export let prompt = ''
-  export let isGenerating = false
-  export let status = ''
-  export let error = ''
-  export let editInstructions = ''
-  export let isEditing = false
-  export let editStatus = ''
-  export let editError = ''
+  interface Props {
+    onGenerate?: () => void
+    onModify?: () => void
+    onOpenSettings?: () => void
+    prompt?: string;
+    isGenerating?: boolean;
+    status?: string;
+    error?: string;
+    editInstructions?: string;
+    isEditing?: boolean;
+    editStatus?: string;
+    editError?: string;
+  }
 
-  const dispatch = createEventDispatcher()
+  let {
+    onGenerate, onModify, onOpenSettings,
+    prompt = $bindable(''),
+    isGenerating = false,
+    status = '',
+    error = '',
+    editInstructions = $bindable(''),
+    isEditing = false,
+    editStatus = '',
+    editError = ''
+  }: Props = $props();
 
-  const emitGenerate = () => dispatch('generate')
-  const emitModify = () => dispatch('modify')
-  const emitOpenSettings = () => dispatch('openSettings')
+  const emitGenerate = () => onGenerate?.()
+  const emitModify = () => onModify?.()
+  const emitOpenSettings = () => onOpenSettings?.()
 </script>
 
 <section class="ai-panel">
   <div class="ai-panel__header">
     <h3>AI Assistant</h3>
-    <button class="ghost small" type="button" on:click={emitOpenSettings}>Settings</button>
+    <button class="ghost small" type="button" onclick={emitOpenSettings}>Settings</button>
   </div>
   <p class="ai-panel__note">
     Describe the workout you want. Uses your OpenAI key from Settings.
@@ -34,7 +48,7 @@
     ></textarea>
   </div>
   <div class="ai-panel__actions">
-    <button class="primary" type="button" on:click={emitGenerate} disabled={isGenerating}>
+    <button class="primary" type="button" onclick={emitGenerate} disabled={isGenerating}>
       {#if isGenerating}
         Generating…
       {:else}
@@ -53,7 +67,7 @@
     ></textarea>
   </div>
   <div class="ai-panel__actions">
-    <button class="secondary" type="button" on:click={emitModify} disabled={isEditing}>
+    <button class="secondary" type="button" onclick={emitModify} disabled={isEditing}>
       {#if isEditing}
         Applying…
       {:else}
@@ -68,7 +82,7 @@
 <style>
   .ai-panel {
     border: 1px solid var(--color-border, #1f2a40);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 0.75rem;
     display: flex;
     flex-direction: column;
@@ -88,7 +102,7 @@
   textarea {
     width: 100%;
     border: 1px solid var(--color-border, #1f2a40);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.5rem 0.65rem;
     background: var(--color-surface-1, #0d1628);
     color: var(--color-text-primary, #e2e8f0);
@@ -110,7 +124,7 @@
   }
   button {
     padding: 0.5rem 0.8rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border, #1f2a40);
     background: var(--color-surface-1, #0d1628);
     color: var(--color-text-primary, #e2e8f0);

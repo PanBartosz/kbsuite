@@ -1,6 +1,5 @@
 <script>
-  export let phases = []
-  export let activeIndex = -1
+  let { phases = [], activeIndex = -1 } = $props();
 
   const labelForPhaseType = (type) => {
     switch (type) {
@@ -36,8 +35,7 @@
   <ul>
     {#each phases as phase, index (phase.id)}
       <li
-        class:phase-queue__item--active={index === activeIndex}
-        class:phase-queue__item--completed={index < activeIndex}
+        class={{ 'phase-queue__item--active': index === activeIndex, 'phase-queue__item--completed': index < activeIndex }}
       >
         <div class="phase-queue__meta">
           <span class="phase-queue__type">{labelForPhaseType(phase.type)}</span>
@@ -55,7 +53,7 @@
 <style>
   .phase-queue {
     background: var(--color-surface-2);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     border: 1px solid var(--color-border);
     padding: 1.5rem;
     display: flex;
@@ -97,7 +95,7 @@
     align-items: center;
     gap: 1rem;
     padding: 0.75rem 1rem;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
   }

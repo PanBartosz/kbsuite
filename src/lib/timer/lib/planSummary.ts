@@ -1,3 +1,4 @@
+import { targetLabel } from './workoutTargets'
 import type { SummaryBlock, SummaryItem } from '$lib/stats/workoutSummary'
 
 export type PlannedSummaryBlock = SummaryBlock & { count?: number }
@@ -25,7 +26,7 @@ const normalizeLabel = (value: string) => value.replace(/[^a-z0-9]/gi, '').toLow
 export const buildPlannedSummary = (plan: any): PlannedSummaryBlock[] => {
   if (!plan?.rounds || !Array.isArray(plan.rounds)) return []
   const blocks: PlannedSummaryBlock[] = []
-  const blockMap: Record<string, { title: string; count: number; items: SummaryItem[] }> = {}
+  const blockMap: Record<string, { title: string; count: number; items: SummaryItem[] }> = Object.create(null)
   const order: string[] = []
 
   plan.rounds.forEach((round: any, roundIdx: number) => {
@@ -51,11 +52,14 @@ export const buildPlannedSummary = (plan: any): PlannedSummaryBlock[] => {
       const off = fmtDur((set?.restSeconds ?? 0) + (set?.transitionSeconds ?? 0))
       const repCount =
         set?.repetitions && Number.isFinite(set.repetitions) ? Math.max(1, Number(set.repetitions)) : 1
-      const workText = ''
+      const workText = Array.isArray(set?.tasks)
+        ? [targetLabel(set), ...set.tasks.map((t: any) =>
+          [t.label, targetLabel(set.movementId ? { ...t, weight:null } : t)].filter(Boolean).join(' '))
+        ].filter(Boolean).join(' / ') : targetLabel(set)
       const item: SummaryItem = {
         raw: '',
         baseRaw: '',
-        key: [normLabel, on, off].join('|'),
+        key: [normLabel, workText, on, off].join('|'),
         label: includeLabel ? labelRaw : '',
         work: workText,
         on,

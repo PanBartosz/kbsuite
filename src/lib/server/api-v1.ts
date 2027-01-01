@@ -1,6 +1,8 @@
 import { json } from '@sveltejs/kit'
 import crypto from 'node:crypto'
 import YAML from 'yaml'
+import { safeParse } from 'valibot'
+import { prescriptionSchema } from '$lib/wod/model'
 import { getDb, getUserForApiToken } from './db'
 
 export type ApiUser = {
@@ -191,9 +193,21 @@ export const serializeCompletedWorkout = (row: any, sets: any[] = []) => ({
     duration_s: set.duration_s ?? null,
     type: set.type ?? 'work',
     rpe: set.rpe ?? null,
+    ...readPrescription(set.prescription_json),
     auto_filled: set.auto_filled === 1 || set.auto_filled === true
   }))
 })
+
+export const readPrescription = (text?: string | null) => {
+  if (!text) return {}
+  try { return { prescription: JSON.parse(text) } } catch { return {} }
+}
+
+const serializePrescription = (entry: unknown) => {
+  if (!entry) return null
+  const result = safeParse(prescriptionSchema, entry)
+  return result.success ? JSON.stringify(result.output) : null
+}
 
 export const normalizeCompletedEntry = (entry: any, position: number) => {
   const repsValue =
@@ -220,6 +234,7 @@ export const normalizeCompletedEntry = (entry: any, position: number) => {
     duration_s: toFiniteNumber(durationValue),
     type: entry?.type ?? 'work',
     rpe: toFiniteNumber(entry?.rpe),
+    prescription_json: serializePrescription(entry?.prescription),
     auto_filled: entry?.auto_filled || entry?.autoFilled ? 1 : 0
   }
 }
@@ -231,8 +246,8 @@ export const insertCompletedSetRows = (
 ) => {
   const insertSet = db.prepare(
     `INSERT INTO completed_sets
-      (id, completed_workout_id, phase_index, position, round_label, set_label, reps, weight, duration_s, type, rpe, auto_filled)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      (id, completed_workout_id, phase_index, position, round_label, set_label, reps, weight, duration_s, type, rpe, auto_filled, prescription_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
   entries.forEach((entry, index) => {
     const set = normalizeCompletedEntry(entry, index)
@@ -248,7 +263,8 @@ export const insertCompletedSetRows = (
       set.duration_s,
       set.type,
       set.rpe,
-      set.auto_filled
+      set.auto_filled,
+      set.prescription_json
     )
   })
 }

@@ -4,6 +4,68 @@
   "title": "Workout plan",
   "type": "object",
   "required": ["rounds"],
+  "if": {
+    "required": ["wod"],
+    "properties": {
+      "wod": { "type": "object", "required": ["version"], "properties": { "version": { "const": 1 } } }
+    }
+  },
+  "then": {
+    "properties": {
+      "wod": {
+        "description": "Optional training prescription. It contains no athlete or history data.",
+        "type": "object",
+        "properties": {
+          "version": { "type": "integer", "minimum": 1 },
+          "goal": { "type": "string" },
+          "effort": { "type": "integer", "minimum": 1, "maximum": 10 },
+          "firstSide": { "enum": ["left", "right"] }
+        }
+      },
+      "rounds": {
+        "items": {
+          "properties": {
+            "formatId": { "type": "string" },
+            "role": { "type": "string" },
+            "style": { "type": "string" },
+            "repWave": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+            "sets": {
+              "items": {
+                "properties": {
+                  "movementId": { "type": "string" },
+                  "bells": { "type": "integer", "minimum": 0, "maximum": 2 },
+                  "side": { "type": "string" },
+                  "step": { "type": "integer", "minimum": 1 },
+                  "requestedRpm": { "type": "number", "minimum": 0 },
+                  "targetRounds": { "type": "integer", "minimum": 1 },
+                  "cue": { "type": "string" },
+                  "tasks": {
+                    "description": "Ordered station targets sharing one clock. Count full rounds plus extra reps.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["label", "plannedReps"],
+                      "properties": {
+                        "label": { "type": "string" },
+                        "movementId": { "type": "string" },
+                        "exercise": { "type": "string" },
+                        "bells": { "type": "integer", "minimum": 0, "maximum": 2 },
+                        "plannedReps": { "type": "integer", "minimum": 1 },
+                        "weight": { "type": ["number", "null"], "minimum": 0 },
+                        "load": { "type": ["number", "null"], "minimum": 0 },
+                        "side": { "type": "string" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "properties": {
     "title": { "type": "string", "description": "Workout name" },
     "description": { "type": "string", "description": "Optional short summary" },
@@ -49,7 +111,7 @@
                 "repetitions": { "type": "integer", "minimum": 1 },
                 "transitionSeconds": { "type": "number", "minimum": 0 },
                 "targetRpm": { "type": "number", "minimum": 0 },
-                "weight": { "type": ["number", "null"], "minimum": 0 },
+                "weight": { "type": ["number", "null"], "minimum": 0, "description": "Planned total weight of all bells. Actual weight is logged separately." },
                 "load": { "type": ["number", "null"], "minimum": 0 },
                 "plannedReps": { "type": ["number", "null"], "minimum": 0 },
                 "targetReps": { "type": ["number", "null"], "minimum": 0 },

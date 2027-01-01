@@ -1,3 +1,4 @@
+import { workoutTotals } from './totals'
 import { buildWorkoutSummary, type CompletedSetLike } from './workoutSummary'
 
 export type CompletedWorkoutLike = {
@@ -30,13 +31,7 @@ const dayString = (ts?: number | null) => {
 }
 
 const computeTotals = (sets: CompletedSetLike[] = []) => {
-  const filtered = sets.filter(Boolean)
-  const totalReps = filtered.reduce((sum, s) => sum + (Number(s.reps) || 0), 0)
-  const totalWorkSeconds = filtered.reduce(
-    (sum, s) => sum + ((s.type && s.type !== 'work') ? 0 : Number(s.duration_s) || 0),
-    0
-  )
-  const totalSets = filtered.filter((s) => !s.type || s.type === 'work').length
+  const { totalReps, totalWorkSeconds, totalSets } = workoutTotals(sets)
   return { totalReps, totalWorkSeconds, totalSets }
 }
 

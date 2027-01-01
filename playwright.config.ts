@@ -16,7 +16,9 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure'
   },
-  webServer: {
+  // CI tests the running image on loopback. A missing container must fail
+  // the test instead of silently starting a different build from the checkout.
+  webServer: process.env.KB_BROWSER_EXTERNAL === '1' ? undefined : {
     cwd: process.env.KB_PROFILE_SERVER_DIR,
     command: `npm run preview -- --host 127.0.0.1 --port ${port} --strictPort`,
     env: { KB_SUITE_DATA_DIR: '/tmp/kb-suite-browser-tests' },

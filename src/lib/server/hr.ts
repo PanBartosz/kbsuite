@@ -1,3 +1,4 @@
+import { sampleHeartRate, type HrSample } from '../hr/samples'
 import AdmZip from 'adm-zip'
 import FitParser from 'fit-file-parser'
 import fs from 'node:fs/promises'
@@ -11,7 +12,6 @@ const legacyHrDir = path.join(process.cwd(), 'data', 'hr')
 const hrDirs = Array.from(new Set([hrDir, legacyHrDir]))
 const HR_SAMPLE_PREVIEW_LIMIT = 200
 
-type HrSample = { t: number; hr: number }
 type HrSummary = {
   avgHr: number | null
   maxHr: number | null
@@ -64,7 +64,7 @@ const withSamplePreview = (summary: HrSummary): HrSummary => {
     const { samples: _samples, ...rest } = summary
     return rest
   }
-  return { ...summary, samples: downsampleSeconds(summary.samples, HR_SAMPLE_PREVIEW_LIMIT) }
+  return { ...summary, samples: sampleHeartRate(summary.samples, HR_SAMPLE_PREVIEW_LIMIT) }
 }
 
 // Lists never parse an original FIT/TCX file or send graph samples. Older
@@ -172,11 +172,11 @@ export const saveHrAttachment = async (completedWorkoutId: string, file: File) =
   let chosenName = safeFilename(filename).toLowerCase().endsWith(ext)
     ? safeFilename(filename)
     : `${safeFilename(filename)}${ext}`
-  let buffer: Buffer | null = Buffer.from(new Uint8Array(await file.arrayBuffer()))
+  let buffer = Buffer.from(await file.arrayBuffer())
 
   if (isZip) {
     const zip = new AdmZip(buffer)
-    const fitEntry: any = zip
+    const fitEntry = zip
       .getEntries()
       .find(
         (entry: any) =>
@@ -186,7 +186,7 @@ export const saveHrAttachment = async (completedWorkoutId: string, file: File) =
       )
     if (!fitEntry) throw new Error('No FIT/TCX inside zip')
     chosenName = safeFilename(path.basename(fitEntry.entryName))
-    buffer = fitEntry.getData()
+    buffer = Buffer.from(fitEntry.getData())
   }
 
   if (!buffer) throw new Error('Failed to read file')
@@ -204,160 +204,64 @@ export const deleteHrAttachment = async (completedWorkoutId: string) => {
   )
 }
 
-const parseHrFile = (
-  buffer: Buffer,
+// Accumulate statistics without duplicating long recordings or spreading all values
+// into Math.max. Only keep per-sample objects when a graph is requested.
+const parseHrFile = async (
+  buffer: Buffer<ArrayBuffer>,
   filename: string,
   includeSamples = false,
   maxSamples = HR_SAMPLE_PREVIEW_LIMIT
-) =>
-  new Promise<HrSummary | null>((resolve) => {
-    const lower = filename.toLowerCase()
-    if (lower.endsWith('.tcx')) {
-      resolve(parseTcx(buffer, includeSamples, maxSamples))
-      return
+): Promise<HrSummary | null> => {
+  let first = Infinity
+  let last = -Infinity
+  let sum = 0
+  let count = 0
+  let peak = -Infinity
+  const samples: HrSample[] = []
+
+  const add = (t: number, hr?: number) => {
+    const validTime = Number.isFinite(t)
+    if (validTime) {
+      first = Math.min(first, t)
+      last = Math.max(last, t)
     }
+    if (hr === undefined || !Number.isFinite(hr)) return
+    sum += hr
+    count++
+    peak = Math.max(peak, hr)
+    if (includeSamples && validTime) samples.push({ t, hr })
+  }
 
-    const parser = new FitParser({ force: true })
-    parser.parse(buffer as any, (err: any, data: any) => {
-      if (err || !data) {
-        resolve(null)
-        return
-      }
-
-      try {
-        const records = data.records ?? []
-        const hrValues: number[] = []
-        const samples: HrSample[] = []
-        let startTime: number | null = null
-        let endTime: number | null = null
-
-        records.forEach((record: any) => {
-          if (record.heart_rate !== undefined) {
-            hrValues.push(Number(record.heart_rate))
-          }
-          if (record.timestamp instanceof Date) {
-            const ts = record.timestamp.getTime()
-            if (startTime === null || ts < startTime) startTime = ts
-            if (endTime === null || ts > endTime) endTime = ts
-            if (includeSamples && record.heart_rate !== undefined) {
-              samples.push({ t: ts, hr: Number(record.heart_rate) })
-            }
-          }
-        })
-
-        const avgHr = hrValues.length
-          ? Math.round(hrValues.reduce((sum, value) => sum + value, 0) / hrValues.length)
-          : null
-        const maxHr = hrValues.length ? Math.max(...hrValues) : null
-        const durationSeconds =
-          startTime !== null && endTime !== null
-            ? Math.max(0, Math.round((endTime - startTime) / 1000))
-            : null
-        const downsampled = includeSamples ? downsample(samples, maxSamples, startTime) : undefined
-        resolve({ avgHr, maxHr, startTime, durationSeconds, samples: downsampled })
-      } catch {
-        resolve(null)
-      }
-    })
-  })
-
-const parseTcx = (
-  buffer: Buffer,
-  includeSamples = false,
-  maxSamples = HR_SAMPLE_PREVIEW_LIMIT
-): HrSummary | null => {
   try {
-    const xml = buffer.toString('utf-8')
-    const trackpoints = [...xml.matchAll(/<Trackpoint\b[\s\S]*?<\/Trackpoint>/g)]
-    const parsedTrackpoints = trackpoints
-      .map((match) => {
-        const block = match[0]
-        const time = block.match(/<Time>([^<]+)<\/Time>/)?.[1] ?? null
-        const hr = block.match(/<HeartRateBpm>\s*<Value>(\d+)<\/Value>/)?.[1] ?? null
-        return {
-          t: time ? Date.parse(time) : NaN,
-          hr: hr !== null ? Number(hr) : null
-        }
-      })
-      .filter((sample) => Number.isFinite(sample.t))
-    const timeMatches =
-      parsedTrackpoints.length > 0
-        ? parsedTrackpoints.map((sample) => sample.t)
-        : [...xml.matchAll(/<Time>([^<]+)<\/Time>/g)]
-            .map((match) => Date.parse(match[1]))
-            .filter(Number.isFinite)
-    const hrMatches = parsedTrackpoints
-      .map((sample) => sample.hr)
-      .filter((hr): hr is number => hr !== null && Number.isFinite(hr))
-    if (!timeMatches.length) return null
-
-    const startTime = timeMatches[0]
-    const endTime = timeMatches[timeMatches.length - 1]
-    const durationSeconds = Math.max(0, Math.round((endTime - startTime) / 1000))
-    const avgHr = hrMatches.length
-      ? Math.round(hrMatches.reduce((sum, value) => sum + value, 0) / hrMatches.length)
-      : null
-    const maxHr = hrMatches.length ? Math.max(...hrMatches) : null
-    let samples: { t: number; hr: number }[] = []
-
-    if (includeSamples) {
-      samples = parsedTrackpoints.filter(
-        (sample): sample is HrSample => sample.hr !== null && Number.isFinite(sample.hr)
-      )
-      samples = downsample(samples, maxSamples, Number.isFinite(startTime) ? startTime : null)
-    }
-
-    return {
-      avgHr,
-      maxHr,
-      startTime: Number.isFinite(startTime) ? startTime : null,
-      durationSeconds,
-      samples
+    if (filename.toLowerCase().endsWith('.tcx')) {
+      const xml = buffer.toString('utf8')
+      for (const [block] of xml.matchAll(/<Trackpoint\b[\s\S]*?<\/Trackpoint>/g)) {
+        const time = block.match(/<Time>([^<]+)<\/Time>/)?.[1]
+        const t = time ? Date.parse(time) : NaN
+        if (!Number.isFinite(t)) continue
+        const bpm = block.match(/<HeartRateBpm>\s*<Value>(\d+)<\/Value>/)?.[1]
+        add(t, bpm === undefined ? undefined : Number(bpm))
+      }
+      if (!Number.isFinite(first)) {
+        for (const [, time] of xml.matchAll(/<Time>([^<]+)<\/Time>/g)) add(Date.parse(time))
+        if (!Number.isFinite(first)) return null
+      }
+    } else {
+      const parsed = await new FitParser({ force: true }).parseAsync(buffer)
+      for (const record of parsed.records ?? []) {
+        add(record.timestamp?.getTime() ?? NaN, record.heart_rate)
+      }
     }
   } catch {
     return null
   }
-}
 
-const downsample = (
-  samples: HrSample[],
-  target = HR_SAMPLE_PREVIEW_LIMIT,
-  start: number | null = null
-) => {
-  if (!samples.length) return []
-  const base = start ?? samples[0].t
-  const maxSamples = Number(target)
-  if (!Number.isFinite(maxSamples) || maxSamples <= 0 || samples.length <= maxSamples) {
-    return samples.map((sample) => ({ t: Math.round((sample.t - base) / 1000), hr: sample.hr }))
+  const startTime = Number.isFinite(first) ? first : null
+  return {
+    avgHr: count ? Math.round(sum / count) : null,
+    maxHr: count ? peak : null,
+    startTime,
+    durationSeconds: startTime === null ? null : Math.round((last - startTime) / 1000),
+    samples: includeSamples ? sampleHeartRate(samples, maxSamples, startTime ?? 0) : undefined
   }
-
-  const bucketSize = Math.ceil(samples.length / maxSamples)
-  const result: { t: number; hr: number }[] = []
-  for (let index = 0; index < samples.length; index += bucketSize) {
-    const bucket = samples.slice(index, index + bucketSize)
-    const hr = Math.round(bucket.reduce((sum, sample) => sum + sample.hr, 0) / bucket.length)
-    const t = Math.round((bucket[Math.floor(bucket.length / 2)].t - base) / 1000)
-    result.push({ t, hr })
-  }
-  return result
-}
-
-const downsampleSeconds = (samples: HrSample[], target = HR_SAMPLE_PREVIEW_LIMIT) => {
-  if (!samples.length) return []
-  const maxSamples = Number(target)
-  if (!Number.isFinite(maxSamples) || maxSamples <= 0 || samples.length <= maxSamples) {
-    return samples
-  }
-
-  const bucketSize = Math.ceil(samples.length / maxSamples)
-  const result: HrSample[] = []
-  for (let index = 0; index < samples.length; index += bucketSize) {
-    const bucket = samples.slice(index, index + bucketSize)
-    const midpoint = bucket[Math.floor(bucket.length / 2)]
-    result.push({
-      t: midpoint.t,
-      hr: Math.round(bucket.reduce((sum, sample) => sum + sample.hr, 0) / bucket.length)
-    })
-  }
-  return result
 }

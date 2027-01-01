@@ -22,12 +22,12 @@ const combos: { match: RegExp; cats: ExerciseCategory[] }[] = [
 ]
 
 const keywords: Record<ExerciseCategory, RegExp[]> = {
-  Hinge: [/swing/i, /\bhinge\b/i, /\bdead\b/i],
-  Push: [/press/i, /push\s*press/i, /strict/i, /dip\b/i],
+  Hinge: [/swing/i, /\bhinge\b/i, /\bdead ?lifts?\b/i, /\bdead\b(?! bug)/i],
+  Push: [/press/i, /push ?ups?/i, /push\s*press/i, /strict/i, /dip\b/i],
   Pull: [/row\b/i, /pull\b/i, /chin/i, /clean/i, /upright/i],
   Squat: [/squat/i, /lunge/i, /split\s*squat/i, /step\s*up/i, /pistol/i],
   Carry: [/carry/i, /walk\b/i, /farmer/i, /suitcase/i, /rack\s*walk/i, /march/i],
-  Core: [/ab\b/i, /\bcore\b/i, /roller/i, /plank/i, /hollow/i, /get[-\s]?up|tgu/i, /windmill/i, /sit\s*up/i],
+  Core: [/ab\b/i, /dead ?bug/i, /roll ?out/i, /\bcore\b/i, /roller/i, /plank/i, /hollow/i, /get[-\s]?up|tgu/i, /windmill/i, /sit\s*up/i],
   Other: []
 }
 

@@ -1,42 +1,56 @@
 <script>
-  import { createEventDispatcher } from 'svelte'
 
-  export let isRunning = false
-  export let isPaused = false
-  export let canStart = true
-  export let canSkip = false
-  export let compact = false
+  /**
+   * @typedef {Object} Props
+   * @property {() => void} [onStart]
+   * @property {() => void} [onPause]
+   * @property {() => void} [onResume]
+   * @property {() => void} [onStop]
+   * @property {() => void} [onSkip]
+   * @property {boolean} [isRunning]
+   * @property {boolean} [isPaused]
+   * @property {boolean} [canStart]
+   * @property {boolean} [canSkip]
+   * @property {boolean} [compact]
+   */
 
-  const dispatch = createEventDispatcher()
+  /** @type {Props} */
+  let {
+    onStart, onPause, onResume, onStop, onSkip,
+    isRunning = false,
+    isPaused = false,
+    canStart = true,
+    canSkip = false,
+    compact = false
+  } = $props();
 
-  const handle = (type) => () => {
-    dispatch(type)
-  }
 </script>
 
-<nav class="control-bar" class:compact aria-label="Timer controls">
+<nav class={['control-bar', { compact }]} aria-label="Timer controls">
   {#if compact}
     <button class="control-bar__button control-bar__button--primary" type="button"
       disabled={!isRunning && !isPaused && !canStart}
-      on:click={handle(isPaused ? 'resume' : isRunning ? 'pause' : 'start')}>
+      onclick={isPaused ? onResume : isRunning ? onPause : onStart}>
+      <i aria-hidden="true" class={isRunning && !isPaused ? "ri-pause-fill" : "ri-play-fill"}></i>
       {isPaused ? 'Resume' : isRunning ? 'Pause' : 'Start'}
     </button>
   {:else}
   <button
     class="control-bar__button control-bar__button--primary"
     type="button"
-    on:click={handle('start')}
+    onclick={onStart}
     disabled={!canStart || isRunning}
   >
-    Start
+    <i class="ri-play-fill" aria-hidden="true"></i> Start
   </button>
 
   <button
     class="control-bar__button control-bar__button--secondary"
     type="button"
-    on:click={handle(isPaused ? 'resume' : 'pause')}
+    onclick={isPaused ? onResume : onPause}
     disabled={!isRunning && !isPaused}
   >
+    <i aria-hidden="true" class={isPaused ? "ri-play-fill" : "ri-pause-fill"}></i>
     {#if isPaused}
       Resume
     {:else}
@@ -49,19 +63,19 @@
   <button
     class="control-bar__button control-bar__button--ghost"
     type="button"
-    on:click={handle('stop')}
+    onclick={onStop}
     disabled={!isRunning && !isPaused}
   >
-    Stop
+    <i class="ri-stop-fill" aria-hidden="true"></i> Stop
   </button>
 
   <button
     class="control-bar__button control-bar__button--ghost"
     type="button"
-    on:click={handle('skip')}
+    onclick={onSkip}
     disabled={!canSkip}
   >
-    Skip
+    <i class="ri-skip-forward-fill" aria-hidden="true"></i> Skip
   </button>
 </nav>
 
@@ -75,16 +89,16 @@
     background: var(--color-surface-1);
     gap: 0.5rem;
   }
-  .control-bar.compact .control-bar__button { min-height: 48px; font-size: 1rem; padding: 0.5rem; }
+  .control-bar.compact { container-type: inline-size; }
+  @container (max-width: 23rem) {
+    .control-bar.compact .control-bar__button i { display: none; }
+  }
+  .control-bar.compact .control-bar__button { min-width: 0; overflow-wrap: anywhere; min-height: 48px; font-size: 1rem; padding: 0.5rem; }
 
   .control-bar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.7rem;
-    padding: 1rem;
-    background: color-mix(in srgb, var(--color-surface-2) 92%, transparent);
-    border: 1px solid var(--color-border);
-    border-radius: 18px;
+    gap: .55rem;
     box-sizing: border-box;
   }
 
@@ -95,8 +109,13 @@
   }
 
   .control-bar__button {
-    border-radius: 14px;
-    padding: 0.7rem 1.1rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .35rem;
+    min-height: 48px;
+    border-radius: var(--radius-control);
+    padding: .65rem;
     font-weight: 600;
     font-size: 0.92rem;
     cursor: pointer;
@@ -105,6 +124,7 @@
       transform 100ms ease, box-shadow 160ms ease;
   }
 
+  .control-bar__button i { font-size: 1.25em; line-height: 1; }
   .control-bar__button:disabled {
     opacity: 0.45;
     cursor: not-allowed;
@@ -118,8 +138,6 @@
   .control-bar__button--primary:not(:disabled):hover {
     background: var(--color-accent-hover);
     color: var(--color-on-accent-hover);
-    transform: translateY(-1px);
-    box-shadow: 0 8px 16px rgba(15, 23, 42, 0.25);
   }
 
   .control-bar__button--secondary {
@@ -130,8 +148,6 @@
 
   .control-bar__button--secondary:not(:disabled):hover {
     border-color: var(--color-border-hover);
-    transform: translateY(-1px);
-    box-shadow: 0 6px 12px rgba(15, 23, 42, 0.2);
   }
 
   .control-bar__button--ghost {
@@ -143,26 +159,23 @@
   .control-bar__button--ghost:not(:disabled):hover {
     border-color: var(--color-border-hover);
     color: var(--color-text-primary);
-    transform: translateY(-1px);
-    box-shadow: 0 6px 12px rgba(15, 23, 42, 0.18);
   }
 
   .control-bar__button:not(:disabled):active {
-    transform: translateY(0);
     box-shadow: none;
   }
 
   @media (max-width: 680px) {
     .control-bar {
-      padding: 0.85rem;
+      padding: 0;
       gap: 0.55rem;
-      border-radius: 16px;
+      border-radius: var(--radius-card);
     }
 
     .control-bar__button {
       padding: 0.6rem 0.85rem;
       font-size: 0.82rem;
-      border-radius: 12px;
+      border-radius: var(--radius-control);
     }
   }
 </style>

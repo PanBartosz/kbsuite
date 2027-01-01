@@ -9,32 +9,30 @@
     type HrSample
   } from './manualIntervals'
 
-  export let samples: HrSample[] = []
-  export let completedWorkoutId: string | null = null
+  interface Props {
+    samples?: HrSample[];
+    completedWorkoutId?: string | null;
+  }
 
-  let rounds = 8
-  let workSeconds = 30
-  let restSeconds = 30
-  let offsetSeconds = 0
+  let { samples = [], completedWorkoutId = null }: Props = $props();
 
-  let peakExtensionSec = 15
-  let endWindowSec = 5
-  let hrrWindowSec = 5
+  let rounds = $state(8)
+  let workSeconds = $state(30)
+  let restSeconds = $state(30)
+  let offsetSeconds = $state(0)
 
-  let chartEl: HTMLDivElement | null = null
-  let chart: any | null = null
-  let echarts: any | null = null
+  let peakExtensionSec = $state(15)
+  let endWindowSec = $state(5)
+  let hrrWindowSec = $state(5)
+
+  let chartEl: HTMLDivElement | null = $state(null)
+  let chart: any | null = $state(null)
+  let echarts: any | null = $state(null)
   let resizeObserver: ResizeObserver | null = null
-  let zoomStartPct = 0
-  let zoomEndPct = 100
-  let zoomSpanSec = 0
-  let zoomedIn = false
-  let offsetSliderHalfSpanSec: number | null = null
-  let offsetSliderMin = 0
-  let offsetSliderMax = 0
-
-  let offsetSliderCenter = offsetSeconds
-  let offsetSliderDragging = false
+  let zoomStartPct = $state(0)
+  let zoomEndPct = $state(100)
+  let offsetSliderCenter = $state(0)
+  let offsetSliderDragging = $state(false)
   let dataZoomHandler: (() => void) | null = null
 
   const getTheme = () => {
@@ -84,36 +82,36 @@
     }
   }
 
-  let maxT = 0
-  let minHrRaw = 0
-  let maxHrRaw = 0
-
-  $: {
-    if (!samples.length) {
-      maxT = 0
-      minHrRaw = 0
-      maxHrRaw = 0
-    } else {
-      let tMax = 0
-      let hrMin = samples[0].hr
-      let hrMax = samples[0].hr
-      for (const p of samples) {
-        const t = safeInt(p.t)
-        if (t > tMax) tMax = t
-        if (p.hr < hrMin) hrMin = p.hr
-        if (p.hr > hrMax) hrMax = p.hr
-      }
-      maxT = tMax
-      minHrRaw = hrMin
-      maxHrRaw = hrMax
+  const { maxT, minHrRaw, maxHrRaw } = $derived.by(() => {
+    let maxT = 0
+    let minHrRaw = samples[0]?.hr ?? 0
+    let maxHrRaw = minHrRaw
+    for (const sample of samples) {
+      maxT = Math.max(maxT, safeInt(sample.t))
+      minHrRaw = Math.min(minHrRaw, sample.hr)
+      maxHrRaw = Math.max(maxHrRaw, sample.hr)
     }
-  }
-  $: hrPadding = Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15))
-  $: minHr = minHrRaw - hrPadding
-  $: maxHr = maxHrRaw + hrPadding
+    return { maxT, minHrRaw, maxHrRaw }
+  })
+  let hrPadding = $derived(Math.max(8, Math.round((maxHrRaw - minHrRaw) * 0.15)))
+  let minHr = $derived(minHrRaw - hrPadding)
+  let maxHr = $derived(maxHrRaw + hrPadding)
 
-  $: offsetMin = -Math.min(600, Math.max(0, maxT))
-  $: offsetMax = Math.max(0, maxT)
+  let offsetMin = $derived(-Math.min(600, Math.max(0, maxT)))
+  let offsetMax = $derived(Math.max(0, maxT))
+
+  let zoomSpanSec = $derived(Math.max(
+      0,
+      (Math.abs(zoomEndPct - zoomStartPct) / 100) * Math.max(0, safeInt(maxT))
+    ))
+  let zoomedIn = $derived(Math.max(0, safeInt(maxT)) > 0 && Math.abs(zoomEndPct - zoomStartPct) < 99.9)
+  let offsetSliderHalfSpanSec: number | null = $derived(zoomedIn ? Math.max(5, Math.round(zoomSpanSec / 2)) : null)
+  let offsetSliderMin = $derived(zoomedIn
+      ? clamp(offsetSliderCenter - (offsetSliderHalfSpanSec ?? 0), offsetMin, offsetMax)
+      : offsetMin)
+  let offsetSliderMax = $derived(zoomedIn
+      ? clamp(offsetSliderCenter + (offsetSliderHalfSpanSec ?? 0), offsetMin, offsetMax)
+      : offsetMax)
 
   const syncZoomFromChart = () => {
     if (!chart) {
@@ -146,22 +144,12 @@
     zoomEndPct = 100
   }
 
-  $: zoomSpanSec = Math.max(
-    0,
-    (Math.abs(zoomEndPct - zoomStartPct) / 100) * Math.max(0, safeInt(maxT))
-  )
-  $: zoomedIn = Math.max(0, safeInt(maxT)) > 0 && Math.abs(zoomEndPct - zoomStartPct) < 99.9
-  $: offsetSliderHalfSpanSec = zoomedIn ? Math.max(5, Math.round(zoomSpanSec / 2)) : null
-  $: offsetSliderMin = zoomedIn
-    ? clamp(offsetSliderCenter - (offsetSliderHalfSpanSec ?? 0), offsetMin, offsetMax)
-    : offsetMin
-  $: offsetSliderMax = zoomedIn
-    ? clamp(offsetSliderCenter + (offsetSliderHalfSpanSec ?? 0), offsetMin, offsetMax)
-    : offsetMax
 
-  $: if (!offsetSliderDragging && offsetSliderCenter !== offsetSeconds) {
-    offsetSliderCenter = offsetSeconds
-  }
+  $effect(() => {
+    if (!offsetSliderDragging && offsetSliderCenter !== offsetSeconds) {
+      offsetSliderCenter = offsetSeconds
+    }
+  })
 
   const clampInputs = () => {
     const nextRounds = clamp(safeInt(rounds), 0, 1000)
@@ -180,26 +168,28 @@
     if (nextHrrWindowSec !== hrrWindowSec) hrrWindowSec = nextHrrWindowSec
   }
 
-  $: clampInputs()
+  $effect(() => {
+    clampInputs()
+  })
 
-  $: workIntervals = buildWorkIntervals({
+  let workIntervals = $derived(buildWorkIntervals({
     rounds,
     workSeconds,
     restSeconds,
     offsetSeconds
-  })
+  }))
 
-  $: metricsResult = computeHrIntervalMetrics({
+  let metricsResult = $derived(computeHrIntervalMetrics({
     samples,
     workIntervals,
     restSeconds,
     config: { peakExtensionSec, endWindowSec, hrrWindowSec }
-  })
-  $: intervalRows = metricsResult.perRound
-  $: trends = metricsResult.trends
-  $: showHrr60 = safeInt(restSeconds) > 30
-  $: hrr30Label = safeInt(restSeconds) < 30 ? `HRR@${Math.max(0, safeInt(restSeconds))}s` : 'HRR30'
-  $: hrr60Label = safeInt(restSeconds) < 60 ? `HRR@${Math.max(0, safeInt(restSeconds))}s` : 'HRR60'
+  }))
+  let intervalRows = $derived(metricsResult.perRound)
+  let trends = $derived(metricsResult.trends)
+  let showHrr60 = $derived(safeInt(restSeconds) > 30)
+  let hrr30Label = $derived(safeInt(restSeconds) < 30 ? `HRR@${Math.max(0, safeInt(restSeconds))}s` : 'HRR30')
+  let hrr60Label = $derived(safeInt(restSeconds) < 60 ? `HRR@${Math.max(0, safeInt(restSeconds))}s` : 'HRR60')
 
   const peakHrLabel = 'Peak HR'
   const endHrLabel = 'End HR'
@@ -478,27 +468,33 @@
     )
   }
 
-  $: if (chart && echarts) {
-    void samples
-    void maxT
-    void minHr
-    void maxHr
-    updateChartData()
-  }
+  $effect(() => {
+    if (chart && echarts) {
+      void samples
+      void maxT
+      void minHr
+      void maxHr
+      updateChartData()
+    }
+  })
 
-  $: if (chart) {
-    void workIntervals
-    void maxT
-    updateWorkOverlay()
-  }
+  $effect(() => {
+    if (chart) {
+      void workIntervals
+      void maxT
+      updateWorkOverlay()
+    }
+  })
 
-  $: if (chart) {
-    void intervalRows
-    void showHrr60
-    void hrr30Label
-    void hrr60Label
-    updateMetricsOverlay()
-  }
+  $effect(() => {
+    if (chart) {
+      void intervalRows
+      void showHrr60
+      void hrr30Label
+      void hrr60Label
+      updateMetricsOverlay()
+    }
+  })
 
   onMount(async () => {
     const stored = loadStoredMetricsConfig()
@@ -512,7 +508,7 @@
       void loadPersistedAnalysis()
     }
 
-    const mod = await import('echarts')
+    const mod = await import('$lib/hr/echarts')
     echarts = mod
     if (!chartEl) return
 
@@ -543,26 +539,28 @@
     echarts = null
   })
 
-  $: if (typeof window !== 'undefined') {
-    window.localStorage.setItem(
-      metricsConfigKey,
-      JSON.stringify({
-        peakExtensionSec: safeInt(peakExtensionSec),
-        endWindowSec: safeInt(endWindowSec),
-        hrrWindowSec: safeInt(hrrWindowSec)
-      })
-    )
-  }
+  $effect(() => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(
+        metricsConfigKey,
+        JSON.stringify({
+          peakExtensionSec: safeInt(peakExtensionSec),
+          endWindowSec: safeInt(endWindowSec),
+          hrrWindowSec: safeInt(hrrWindowSec)
+        })
+      )
+    }
+  })
 
   const fmt = (n: number | null) => (n === null ? '–' : String(Math.round(n * 10) / 10))
   const fmtSlope = (n: number | null) => (n === null ? '–' : `${(Math.round(n * 100) / 100).toFixed(2)}`)
 
   let persistedLoaded = false
-  let persistedLoading = false
-  let persistedSaving = false
-  let persistedStatus = ''
-  let persistedError = ''
-  let persistedUpdatedAt: number | null = null
+  let persistedLoading = $state(false)
+  let persistedSaving = $state(false)
+  let persistedStatus = $state('')
+  let persistedError = $state('')
+  let persistedUpdatedAt: number | null = $state(null)
 
   const download = (filename: string, content: string, mime: string) => {
     if (typeof window === 'undefined') return
@@ -756,7 +754,7 @@
         min="1"
         step="1"
         value={rounds}
-        on:input={(e) => (rounds = (e.currentTarget as HTMLInputElement).valueAsNumber)}
+        oninput={(e) => (rounds = (e.currentTarget as HTMLInputElement).valueAsNumber)}
       />
     </label>
     <label>
@@ -766,7 +764,7 @@
         min="1"
         step="1"
         value={workSeconds}
-        on:input={(e) => (workSeconds = (e.currentTarget as HTMLInputElement).valueAsNumber)}
+        oninput={(e) => (workSeconds = (e.currentTarget as HTMLInputElement).valueAsNumber)}
       />
     </label>
     <label>
@@ -776,7 +774,7 @@
         min="0"
         step="1"
         value={restSeconds}
-        on:input={(e) => (restSeconds = (e.currentTarget as HTMLInputElement).valueAsNumber)}
+        oninput={(e) => (restSeconds = (e.currentTarget as HTMLInputElement).valueAsNumber)}
       />
     </label>
     <label class="offset">
@@ -792,11 +790,11 @@
         max={offsetSliderMax}
         step="1"
         value={offsetSeconds}
-        on:input={(e) => {
+        oninput={(e) => {
           offsetSliderDragging = true
           offsetSeconds = Number((e.currentTarget as HTMLInputElement).value)
         }}
-        on:change={() => {
+        onchange={() => {
           offsetSliderDragging = false
           offsetSliderCenter = offsetSeconds
         }}
@@ -810,7 +808,7 @@
         min="0"
         step="1"
         value={peakExtensionSec}
-        on:input={(e) => (peakExtensionSec = (e.currentTarget as HTMLInputElement).valueAsNumber)}
+        oninput={(e) => (peakExtensionSec = (e.currentTarget as HTMLInputElement).valueAsNumber)}
       />
     </label>
     <label>
@@ -820,7 +818,7 @@
         min="0"
         step="1"
         value={endWindowSec}
-        on:input={(e) => (endWindowSec = (e.currentTarget as HTMLInputElement).valueAsNumber)}
+        oninput={(e) => (endWindowSec = (e.currentTarget as HTMLInputElement).valueAsNumber)}
       />
     </label>
     <label>
@@ -830,7 +828,7 @@
         min="0"
         step="1"
         value={hrrWindowSec}
-        on:input={(e) => (hrrWindowSec = (e.currentTarget as HTMLInputElement).valueAsNumber)}
+        oninput={(e) => (hrrWindowSec = (e.currentTarget as HTMLInputElement).valueAsNumber)}
       />
     </label>
   </div>
@@ -858,14 +856,14 @@
         <button
           type="button"
           class="btn"
-          on:click={savePersistedAnalysis}
+          onclick={savePersistedAnalysis}
           disabled={!samples.length || !completedWorkoutId || persistedSaving}
           title={!completedWorkoutId ? 'Open via workout history to enable DB save' : ''}
         >
           Save
         </button>
-        <button type="button" class="btn" on:click={exportJson} disabled={!samples.length}>Export JSON</button>
-        <button type="button" class="btn" on:click={exportCsv} disabled={!samples.length}>Export CSV</button>
+        <button type="button" class="btn" onclick={exportJson} disabled={!samples.length}>Export JSON</button>
+        <button type="button" class="btn" onclick={exportCsv} disabled={!samples.length}>Export CSV</button>
       </div>
     </div>
     <div class="results__table">
@@ -999,7 +997,7 @@
 
   .manual-controls input[type='number'] {
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.5rem 0.6rem;
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -1015,7 +1013,7 @@
 
   .chart-shell {
     border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     background: color-mix(in srgb, var(--color-surface-1) 70%, transparent);
     overflow: hidden;
   }
@@ -1027,7 +1025,7 @@
 
   .results {
     border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 0.75rem;
     background: color-mix(in srgb, var(--color-surface-1) 70%, transparent);
     display: flex;
@@ -1054,7 +1052,7 @@
     border: 1px solid var(--color-border);
     background: color-mix(in srgb, var(--color-surface-1) 85%, transparent);
     color: var(--color-text-primary);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 0.35rem 0.6rem;
     font-size: 0.85rem;
     cursor: pointer;

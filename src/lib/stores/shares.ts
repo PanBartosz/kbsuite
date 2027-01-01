@@ -1,4 +1,4 @@
-import { browser } from '$app/environment'
+import { browser } from '$app/env'
 import { writable } from 'svelte/store'
 
 export type Invite = {
@@ -36,7 +36,7 @@ const updateState = (partial: Partial<ShareState>) => {
   shares.update((prev) => ({ ...prev, ...partial }))
 }
 
-export const loadInvites = async (
+const fetchInvites = async (
   scope: 'incoming' | 'sent' = 'incoming',
   status?: string
 ) => {
@@ -58,18 +58,18 @@ export const loadInvites = async (
   }
 }
 
-export const loadPendingCount = async () => {
-  if (!browser) return
-  try {
-    const res = await fetch('/api/shared-workouts?scope=incoming&status=pending')
-    const data = await res.json().catch(() => ({}))
-    const items: Invite[] = data?.items ?? []
-    updateState({ pending: items, count: data?.pendingCount ?? items.length, loaded: true })
-    return items
-  } catch (err) {
-    console.warn('Failed to load pending invites', err)
-  }
+// The page and the navigation badge mount together. Only share in-flight reads.
+const loading = new Map<string, ReturnType<typeof fetchInvites>>()
+export const loadInvites = (scope: 'incoming' | 'sent' = 'incoming', status?: string) => {
+  const key = `${scope}/${status ?? ''}`
+  const current = loading.get(key)
+  if (current) return current
+  const request = fetchInvites(scope, status).finally(() => loading.delete(key))
+  loading.set(key, request)
+  return request
 }
+
+export const loadPendingCount = () => loadInvites('incoming', 'pending')
 
 export const markSeen = async (id: string) => {
   if (!browser) return

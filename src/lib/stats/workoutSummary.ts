@@ -1,3 +1,6 @@
+import type { Prescription } from '../wod/model'
+import { kgLabel } from '../timer/lib/workoutLoads'
+
 export type CompletedSetLike = {
   round_label?: string | null
   set_label?: string | null
@@ -5,6 +8,7 @@ export type CompletedSetLike = {
   weight?: number | null
   duration_s?: number | null
   type?: string | null
+  prescription?: Prescription
 }
 
 export type SummaryItem = {
@@ -56,15 +60,17 @@ const baseLabel = (set: CompletedSetLike, roundName: string) => {
 const buildEntry = (
   work: CompletedSetLike,
   rest: CompletedSetLike | null,
-  roundName: string,
   baseLabelValue: string,
   baseLabelNorm: string,
   includeLabel = true
 ): SummaryItem => {
   const label = includeLabel ? baseLabelValue : ''
   const parts: string[] = []
-  if (work.reps !== null && work.reps !== undefined) parts.push(String(work.reps))
-  if (work.weight !== null && work.weight !== undefined) parts.push(`@ ${work.weight}`)
+  const target = work.prescription
+  if (target?.target) parts.push(`${work.reps ?? '—'}/${target.target} reps`)
+  else if (target?.performed) parts.push('done')
+  else if (work.reps != null) parts.push(String(work.reps))
+  if (work.weight != null) parts.push('@ ' + (target ? kgLabel(work.weight,target.bells) : work.weight))
   const durOn = fmtDur(work.duration_s)
   const durOff = rest?.duration_s ? fmtDur(rest.duration_s) : ''
   const durPart =
@@ -96,6 +102,7 @@ const buildEntry = (
       baseLabelNorm,
       work.reps ?? '',
       work.weight ?? '',
+      ...(target ? [target.target ?? '',target.performed ? 'done' : '',target.bells] : []),
       durOn || '',
       durOff || '',
       rest ? 'r' : 'n'
@@ -110,53 +117,43 @@ const buildEntry = (
   }
 }
 
+// Only equal entries can start the next copy of a pattern. Link occurrences
+// backwards once instead of testing every possible length for every entry.
+const nextOccurrences = (items: SummaryItem[]) => {
+  const next = new Int32Array(items.length)
+  const positions = new Map<string, number>()
+  for (let i = items.length - 1; i >= 0; i--) {
+    const key = items[i].key
+    next[i] = positions.get(key) ?? items.length
+    positions.set(key, i)
+  }
+  return next
+}
+
+const findCycleAt = (items: SummaryItem[], next: Int32Array, start: number) => {
+  const remaining = items.length - start
+  let best: { len: number; count: number; coverage: number } | null = null
+  for (let j = next[start]; j - start <= remaining / 2; j = next[j]) {
+    const len = j - start
+    let i = j
+    while (i < items.length && items[i].key === items[i - len].key &&
+      items[i].count === items[i - len].count) i++
+    const count = Math.floor((i - start) / len)
+    if (count < 2) continue
+    const coverage = len * count
+    if (!best || coverage > best.coverage || (coverage === best.coverage && count > best.count)) {
+      best = { len, count, coverage }
+      if (coverage === remaining) break
+    }
+  }
+  return best
+}
+
 export const buildWorkoutSummary = (sets: CompletedSetLike[] = []): WorkoutSummary => {
   if (!Array.isArray(sets) || sets.length === 0) return { text: '', blocks: [] }
 
-  const sameItem = (a: SummaryItem, b: SummaryItem) =>
-    a.key === b.key && (!a.label || !b.label || normalizeLabel(a.label) === normalizeLabel(b.label))
-
-  const hasNextWindow = (start: number, len: number, repeat: number, total: number) =>
-    start + (repeat + 1) * len <= total
-
-  // Find the best contiguous cycle starting at `start`. Picks the cycle that covers the most items,
-  // preferring longer patterns when coverage ties (to surface maximal sub-cycles).
-  const findCycleAt = (arr: SummaryItem[], start: number) => {
-    const remaining = arr.length - start
-    const maxLen = Math.floor(remaining / 2)
-    let best: { len: number; count: number; coverage: number } | null = null
-
-    for (let len = 1; len <= maxLen; len++) {
-      let repeats = 1
-      while (
-        hasNextWindow(start, len, repeats, arr.length) &&
-        (() => {
-          for (let i = 0; i < len; i++) {
-            if (!sameItem(arr[start + i], arr[start + repeats * len + i])) return false
-          }
-          return true
-        })()
-      ) {
-        repeats++
-      }
-
-      if (repeats > 1) {
-        const coverage = repeats * len
-        const shouldTake =
-          !best ||
-          coverage > best.coverage ||
-          (coverage === best.coverage && repeats > best.count) ||
-          (coverage === best.coverage && repeats === best.count && len < best.len)
-
-        if (shouldTake) best = { len, count: repeats, coverage }
-      }
-    }
-
-    return best ? { len: best.len, count: best.count } : null
-  }
-
   // Group sets by normalized round key (allow non-contiguous merging)
-  const blockMap: Record<string, { title: string; sets: CompletedSetLike[] }> = {}
+  const blockMap: Record<string, { title: string; sets: CompletedSetLike[] }> = Object.create(null)
   const order: string[] = []
   let currentKey = ''
   let currentTitle = ''
@@ -183,11 +180,7 @@ export const buildWorkoutSummary = (sets: CompletedSetLike[] = []): WorkoutSumma
     const seg = blockMap[key]
     const roundName = seg.title || 'Session'
     const list = seg.sets
-    if (list.every((s) => (s.type ?? 'rest').toLowerCase() !== 'work')) {
-      continue
-    }
     const items: SummaryItem[] = []
-    let lastLabel = ''
     let lastNorm = ''
     let i = 0
     while (i < list.length) {
@@ -196,24 +189,27 @@ export const buildWorkoutSummary = (sets: CompletedSetLike[] = []): WorkoutSumma
 
       if (type === 'work') {
         const next = list[i + 1]
-        const hasRest = next && (next.type ?? 'rest').toLowerCase() !== 'work'
+        const hasRest = next && (next.type ?? 'work').toLowerCase() !== 'work'
         const following = list[i + 2]
         const hasTrailingWork =
           hasRest &&
           following &&
           (following.type ?? 'work').toLowerCase() === 'work' &&
           normalizeLabel(baseLabel(following, roundName)) === normalizeLabel(baseLabel(curr, roundName)) &&
+          following.duration_s === curr.duration_s &&
           following.reps === curr.reps &&
-          following.weight === curr.weight
+          following.weight === curr.weight &&
+          following.prescription?.target === curr.prescription?.target &&
+          following.prescription?.performed === curr.prescription?.performed &&
+          following.prescription?.bells === curr.prescription?.bells
 
         const label = baseLabel(curr, roundName)
         const norm = normalizeLabel(label)
         const includeLabel = norm !== lastNorm
-        lastLabel = label
         lastNorm = norm
 
-        if (hasRest && hasTrailingWork && (!list[i + 3] || (list[i + 3].type ?? 'rest').toLowerCase() !== 'work')) {
-          const entry = buildEntry(curr, next, roundName, label, norm, includeLabel)
+        if (hasTrailingWork && !list[i + 3]) {
+          const entry = buildEntry(curr, next, label, norm, includeLabel)
           entry.count = 2
           items.push(entry)
           i += 3
@@ -221,10 +217,10 @@ export const buildWorkoutSummary = (sets: CompletedSetLike[] = []): WorkoutSumma
         }
 
         if (hasRest) {
-          items.push(buildEntry(curr, next, roundName, label, norm, includeLabel))
+          items.push(buildEntry(curr, next, label, norm, includeLabel))
           i += 2
         } else {
-          items.push(buildEntry(curr, null, roundName, label, norm, includeLabel))
+          items.push(buildEntry(curr, null, label, norm, includeLabel))
           i += 1
         }
       } else {
@@ -257,9 +253,10 @@ export const buildWorkoutSummary = (sets: CompletedSetLike[] = []): WorkoutSumma
       }
     }
 
+    const next = nextOccurrences(collapsed)
     let cursor = 0
     while (cursor < collapsed.length) {
-      const cycle = findCycleAt(collapsed, cursor)
+      const cycle = findCycleAt(collapsed, next, cursor)
       if (cycle) {
         flushPlain()
         const pattern = collapsed.slice(cursor, cursor + cycle.len)

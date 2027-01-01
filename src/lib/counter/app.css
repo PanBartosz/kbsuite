@@ -2,7 +2,7 @@
 .counter-app .panel {
   min-width: 0;
   border: 1px solid var(--color-border);
-  background: var(--color-surface-2);
+  background: var(--color-surface-1);
   border-radius: var(--radius-card);
   padding: 1.25rem;
   box-shadow: none;
@@ -14,6 +14,7 @@
 .counter-app h2 { margin: 0; font-size: clamp(1.35rem, 3vw, 1.8rem); }
 .counter-app .eyebrow { color: var(--color-accent); margin: 0 0 0.25rem; }
 .counter-app .hint { max-width: 38ch; color: var(--color-text-muted); font-size: 0.9rem; margin: 0; }
+.counter-app .panel.tips { padding-block: .45rem; }
 .counter-app .tips summary { display: flex; align-items: center; gap: 0.65rem; cursor: pointer; list-style: none; min-height: 44px; }
 .counter-app .tips summary::-webkit-details-marker { display: none; }
 .counter-app .tips summary::before { content: '›'; color: var(--color-accent); font-size: 1.3rem; }

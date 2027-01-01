@@ -28,3 +28,7 @@ vite.config.ts.timestamp-*
 # Browser test artifacts
 /test-results/
 /playwright-report/
+
+# Local agent recordings and scratch assets
+/.agents/
+/.codex/

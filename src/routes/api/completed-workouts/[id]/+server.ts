@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit'
 import { ensureSessionUser, getDb } from '$lib/server/db'
-import crypto from 'node:crypto'
+import { insertCompletedSetRows, readPrescription } from '$lib/server/api-v1'
 import { computeCompletedProgramMetrics } from '$lib/programming/metrics'
 import { syncProgramWorkoutCompletion } from '$lib/server/programming'
 
@@ -24,6 +24,17 @@ const safeParseTags = (value: any): string[] => {
   } catch {
     return []
   }
+}
+
+// Fetch the original plan only when opening a completed WOD. Lists and training
+// scans stay small, even for long calendars with many versions of the same workout.
+export const GET = ({ params, cookies }) => {
+  const session = ensureSessionUser(cookies.get(COOKIE_NAME))
+  const row = getDb().prepare(`SELECT w.yaml_source FROM completed_wods w
+    JOIN completed_workouts c ON c.id = w.completed_workout_id WHERE c.id = ? AND c.user_id = ?`)
+    .get(params.id,session.userId)
+  if (!row) return json({ error:'No WOD source for this session.' }, { status:404 })
+  return json({ item:row }, { headers:{ 'cache-control':'private, no-store' } })
 }
 
 export const DELETE = async ({ params, cookies }) => {
@@ -76,7 +87,7 @@ export const PUT = async ({ params, request, cookies }) => {
           finished_at = COALESCE(?, finished_at),
           duration_s = COALESCE(?, duration_s),
           notes = COALESCE(?, notes),
-          rpe = COALESCE(?, rpe),
+          rpe = CASE WHEN ? THEN ? ELSE rpe END,
           tags = COALESCE(?, tags)
       WHERE id = ?`
   ).run(
@@ -85,51 +96,17 @@ export const PUT = async ({ params, request, cookies }) => {
     Number.isFinite(finishedAt) ? finishedAt : null,
     Number.isFinite(durationSeconds) ? durationSeconds : null,
     typeof notes === 'string' ? notes : null,
+    rpe === null || Number.isFinite(rpe) ? 1 : 0,
     Number.isFinite(rpe) ? rpe : null,
     tags ? JSON.stringify(safeParseTags(tags)) : null,
     id
   )
 
   if (entriesProvided) {
-    db.prepare('DELETE FROM completed_sets WHERE completed_workout_id = ?').run(id)
-
-    if (entries.length) {
-      const insertSet = db.prepare(
-        `INSERT INTO completed_sets
-          (id, completed_workout_id, phase_index, position, round_label, set_label, reps, weight, duration_s, type, rpe, auto_filled)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      entries.forEach((entry: any, idx: number) => {
-        const repsVal =
-          entry?.reps !== null && entry?.reps !== undefined
-            ? Number(entry.reps)
-            : entry?.loggedReps !== undefined
-              ? Number(entry.loggedReps)
-              : null
-        const reps = Number.isFinite(repsVal) ? repsVal : null
-        const duration = entry?.duration_s ?? entry?.durationSeconds ?? null
-        const type = entry?.type ?? 'work'
-        const rpe = entry?.rpe ?? null
-        insertSet.run(
-          crypto.randomUUID(),
-          id,
-          Number.isInteger(entry?.phase_index)
-            ? entry.phase_index
-            : Number.isInteger(entry?.phaseIndex)
-              ? entry.phaseIndex
-              : null,
-          idx,
-          entry?.round_label ?? entry?.roundLabel ?? '',
-          entry?.set_label ?? entry?.setLabel ?? '',
-          reps,
-          entry?.weight !== undefined && entry?.weight !== null ? Number(entry.weight) : null,
-          duration,
-          type,
-          rpe,
-          entry?.auto_filled ? 1 : 0
-        )
-      })
-    }
+    db.transaction(() => {
+      db.prepare('DELETE FROM completed_sets WHERE completed_workout_id = ?').run(id)
+      if (entries.length) insertCompletedSetRows(db, id, entries)
+    })()
 
     syncProgramWorkoutCompletion({
       plannedWorkoutId: owner?.planned_workout_id ?? null,
@@ -145,6 +122,7 @@ export const PUT = async ({ params, request, cookies }) => {
     .all(id)
   return json({
     ok: true,
-    item: workout ? { ...workout, tags: safeParseTags(workout.tags), sets } : null
+    item: workout ? { ...workout, tags: safeParseTags(workout.tags),
+      sets: sets.map(({ prescription_json, ...set }: any) => ({ ...set, ...readPrescription(prescription_json) })) } : null
   })
 }

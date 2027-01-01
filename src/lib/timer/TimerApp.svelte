@@ -1,11 +1,21 @@
 <script>
-import { onMount, onDestroy, createEventDispatcher } from 'svelte'
+import { onMount, onDestroy, tick, untrack } from 'svelte'
+import { page } from '$app/state'
+import { readActiveWorkout, saveActiveWorkout } from '$lib/timer/lib/activeWorkout'
+import { normalizePlan, tryParsePlan } from '$lib/timer/lib/workoutPlan'
+import { handGuide } from '$lib/timer/lib/workoutTargets'
+import { summaryForTimeline } from '$lib/timer/lib/workoutSummary'
+import { loadGroups, setLoads } from '$lib/timer/lib/workoutLoads'
+import { stagedWorkout } from '$lib/timer/lib/sessionPlan'
+import WorkoutLoads from '$lib/timer/components/WorkoutLoads.svelte'
+import { recordedTiming, WorkoutClock } from '$lib/timer/lib/workoutClock'
+import WorkoutOverview from '$lib/timer/components/WorkoutOverview.svelte'
 import YAML from 'yaml'
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string'
 import { initAudio, playCue, playCountdown, startMetronome, stopMetronome } from '$lib/timer/lib/audio.js'
 import { speakWithOpenAI, cancelOpenAiSpeech } from '$lib/timer/lib/openaiTts.js'
 import { buildAnnouncementSchedule, selectDueAnnouncements } from '$lib/timer/lib/ttsScheduler.js'
-import { buildTimeline, computeTimelineDuration, cleanAnnouncements } from '$lib/timer/lib/timeline.js'
+import { buildTimeline, computeTimelineDuration, toSeconds as coerceSeconds, repeatCount as coerceRepetitions } from '$lib/timer/lib/timeline.js'
 import defaultPlanSource from '$lib/timer/config/default-plan.yaml?raw'
 import { libraryTemplates } from '$lib/timer/library/index.js'
 import TimerDisplay from '$lib/timer/components/TimerDisplay.svelte'
@@ -19,16 +29,16 @@ import ControlBar from '$lib/timer/components/ControlBar.svelte'
 import {
   applyRepCountToPhase,
   openSummaryModal,
+  summaryModalOpen,
   seedSummaryEntries,
   setSummaryEntries,
   setSummaryMetadata,
   summaryEntries,
-  summaryLatestRepCount
+  summaryLatestRepCount,
+  summaryRpe
 } from '$lib/stats/summaryStore'
 import { get } from 'svelte/store'
 import '$lib/timer/mobile-workout.css'
-
-  const dispatch = createEventDispatcher()
 
   const templateIdSet = new Set(
     (libraryTemplates ?? [])
@@ -36,145 +46,43 @@ import '$lib/timer/mobile-workout.css'
       .filter(Boolean)
   )
 
-  export let compact = false
-  export let hideHeader = false
-  export let hideControlBar = false
-  export let showInlineSlot = false
-  export let initialWorkoutId = ''
-  export let initialPlannedId = ''
+  /**
+   * @typedef {Object} Props
+   * @property {(value: ReturnType<typeof getState>) => void} [onState]
+   * @property {(value: { phase: any; reps: number; paused: boolean }) => void} [onRestore]
+   * @property {(value: { phase: any; previousPhase: any; phaseIndex: number; reason: string }) => void} [onPhaseChange]
+   * @property {(value?: { reason: string }) => void} [onStop]
+   * @property {() => void} [onResume]
+   * @property {() => void} [onStart]
+   * @property {() => void} [onPause]
+   * @property {boolean} [compact]
+   * @property {boolean} [hideHeader]
+   * @property {boolean} [hideControlBar]
+   * @property {boolean} [showInlineSlot]
+   * @property {string} [initialWorkoutId]
+   * @property {string} [initialPlannedId]
+   * @property {string} [initialWodId]
+   * @property {import('svelte').Snippet<[state?: ReturnType<typeof getState>]>} [hudRight]
+   * @property {import('svelte').Snippet} [inline]
+   */
 
-  const coerceSeconds = (value) => {
-    const numeric = Number(value)
-    return Number.isFinite(numeric) && numeric >= 0 ? numeric : 0
-  }
+  /** @type {Props} */
+  let {
+    onState, onRestore, onPhaseChange, onStop, onResume, onStart, onPause,
+    compact = false,
+    hideHeader = false,
+    hideControlBar = false,
+    showInlineSlot = false,
+    initialWorkoutId = '',
+    initialPlannedId = '',
+    initialWodId = '',
+    hudRight,
+    inline: inlineContent
+  } = $props()
 
-  const coerceRepetitions = (value) => {
-    const numeric = Number(value)
-    if (!Number.isFinite(numeric) || numeric <= 0) return 1
-    return Math.max(1, Math.round(numeric))
-  }
-
-  const normalizeRepCounterMode = (value) => {
-    if (typeof value !== 'string') return 'disabled'
-    const normalized = value.trim().toLowerCase()
-    if (normalized === 'swing' || normalized === 'lockout') return normalized
-    if (normalized === 'disabled') return 'disabled'
-    return 'disabled'
-  }
-
-  const normalizeRepCounterScope = (value) => (value === 'all' ? 'all' : 'work')
-
-  const normalizeBoolean = (value, defaultValue) =>
-    value === true ? true : value === false ? false : defaultValue
-
-  const normalizePlan = (candidate) => {
-    if (!candidate || typeof candidate !== 'object') {
-      throw new Error('Plan must be a YAML mapping/object')
-    }
-    if (!Array.isArray(candidate.rounds) || candidate.rounds.length === 0) {
-      throw new Error('Plan must include at least one round')
-    }
-    const preStartSeconds = coerceSeconds(candidate.preStartSeconds)
-    const preStartLabel =
-      typeof candidate.preStartLabel === 'string' && candidate.preStartLabel.trim().length > 0
-        ? candidate.preStartLabel.trim()
-        : 'Prepare'
-    const description =
-      typeof candidate.description === 'string' ? candidate.description.trim() : ''
-    const defaultRepCounterMode = normalizeRepCounterMode(candidate.defaultRepCounterMode)
-    const enableRepCounter = normalizeRepCounterScope(candidate.enableRepCounter)
-    const enableModeChanging = normalizeBoolean(candidate.enableModeChanging, true)
-    const skipDelaySecondsRaw = candidate.skipDelaySeconds
-    const skipDelaySeconds =
-      skipDelaySecondsRaw === undefined ||
-      skipDelaySecondsRaw === null ||
-      skipDelaySecondsRaw === ''
-        ? undefined
-        : coerceSeconds(skipDelaySecondsRaw)
-
-    const rounds = candidate.rounds.map((round, roundIndex) => {
-      if (!round || typeof round !== 'object') {
-        throw new Error(`Round ${roundIndex + 1} must be an object`)
-      }
-      if (!Array.isArray(round.sets) || round.sets.length === 0) {
-        throw new Error(
-          `Round "${round.label ?? `#${roundIndex + 1}`}" requires a sets array`
-        )
-      }
-
-      const roundId = round.id ?? `round-${roundIndex + 1}`
-      const transitionAfterSecondsRaw = round.transitionAfterSeconds
-      const transitionAfterSeconds =
-        transitionAfterSecondsRaw === undefined ||
-        transitionAfterSecondsRaw === null ||
-        transitionAfterSecondsRaw === ''
-          ? undefined
-          : coerceSeconds(transitionAfterSecondsRaw)
-
-      const normalizedRound = {
-        id: roundId,
-        label: round.label ?? `Round ${roundIndex + 1}`,
-        repetitions: coerceRepetitions(round.repetitions),
-        restAfterSeconds: coerceSeconds(round.restAfterSeconds),
-        sets: round.sets.map((set, setIndex) => {
-          if (!set || typeof set !== 'object') {
-            throw new Error(
-              `Set ${setIndex + 1} in round "${round.label ?? roundId}" must be an object`
-            )
-          }
-          return {
-            id: set.id ?? `${roundId}-set-${setIndex + 1}`,
-            label: set.label ?? `Set ${setIndex + 1}`,
-            workSeconds: coerceSeconds(set.workSeconds),
-            restSeconds: coerceSeconds(set.restSeconds),
-            repetitions: coerceRepetitions(set.repetitions),
-            transitionSeconds: coerceSeconds(set.transitionSeconds),
-            targetRpm:
-              set.targetRpm !== undefined && set.targetRpm !== null
-                ? Math.max(Number(set.targetRpm) || 0, 0)
-                : null,
-            announcements: cleanAnnouncements(set.announcements),
-            restAnnouncements: cleanAnnouncements(set.restAnnouncements),
-            repCounterMode: normalizeRepCounterMode(set.repCounterMode ?? defaultRepCounterMode),
-            enableModeChanging: normalizeBoolean(
-              set.enableModeChanging,
-              enableModeChanging
-            )
-          }
-        })
-      }
-
-      if (transitionAfterSeconds !== undefined) {
-        normalizedRound.transitionAfterSeconds = transitionAfterSeconds
-      }
-
-      return normalizedRound
-    })
-
-    return {
-      title: candidate.title ?? 'Untitled session',
-      description,
-      preStartSeconds,
-      preStartLabel,
-      skipDelaySeconds,
-      rounds,
-      defaultRepCounterMode,
-      enableRepCounter,
-      enableModeChanging
-    }
-  }
-
-  const tryParsePlan = (source) => {
-    try {
-      const parsed = YAML.parse(source)
-      const plan = normalizePlan(parsed)
-      return { plan, error: null }
-    } catch (error) {
-      return { plan: null, error }
-    }
-  }
-
-  const STORAGE_KEY = 'gs-ai-timer.workouts'
+  const userId = untrack(() => page.data.sessionUserId)
+  const LEGACY_KEY = 'gs-ai-timer.workouts'
+  const STORAGE_KEY = LEGACY_KEY + '.' + userId
   const isBrowser = typeof window !== 'undefined'
   const audioSupported =
     isBrowser && typeof window.AudioContext !== 'undefined'
@@ -189,10 +97,10 @@ import '$lib/timer/mobile-workout.css'
     return `workout-${Date.now().toString(36)}`
   }
 
-  const loadSavedWorkoutsFromStorage = () => {
+  const loadSavedWorkoutsFromStorage = (key = STORAGE_KEY) => {
     if (!isBrowser) return []
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY)
+      const raw = window.localStorage.getItem(key)
       if (!raw) return []
       const parsed = JSON.parse(raw)
       if (!Array.isArray(parsed)) return []
@@ -210,6 +118,7 @@ import '$lib/timer/mobile-workout.css'
           name: item.name,
           source: item.source,
           updatedAt: item.updatedAt ?? Date.now(),
+          pending: item.pending === true,
           isTemplate: item.isTemplate === true
         }))
         .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
@@ -223,8 +132,10 @@ import '$lib/timer/mobile-workout.css'
     if (!isBrowser) return
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(workouts))
+      return true
     } catch (error) {
       console.warn('Failed to persist workouts', error)
+      return false
     }
   }
 
@@ -238,9 +149,10 @@ import '$lib/timer/mobile-workout.css'
 
   const loadSavedWorkoutsFromApi = async () => {
     try {
-      const res = await fetch('/api/workouts')
+      const res = await fetch('/api/workouts', { cache:'no-store', signal: AbortSignal.timeout(8000) })
       if (!res.ok) throw new Error('Failed to load workouts')
       const data = await res.json()
+      if (data.userId && data.userId !== userId) throw new Error('Account changed. Reload the page.')
       if (!Array.isArray(data?.workouts)) throw new Error('Invalid workout data')
       return data.workouts.map(workoutFromApi)
     } catch (error) {
@@ -252,36 +164,29 @@ import '$lib/timer/mobile-workout.css'
 
   const findWorkoutById = (id) => savedWorkouts.find((w) => w.id === id)
 
-  const mergeWorkouts = (localList = [], remoteList = []) => {
-    const map = new Map()
-    const add = (workout) => {
-      if (!workout?.id) return
-      const existing = map.get(workout.id)
-      if (!existing || (workout.updatedAt ?? 0) > (existing.updatedAt ?? 0)) {
-        map.set(workout.id, workout)
-      }
+  // The server is authoritative for saved copies. Keep unsynced local edits
+  // even when a refresh succeeds or the remote record is missing.
+  const mergeWorkouts = (local, remote) => {
+    const byId = new Map(remote.map(item => [item.id, item]))
+    for (const item of local) {
+      const confirmed = byId.get(item.id)
+      if (item.pending && (confirmed?.source !== item.source || confirmed?.name !== item.name)) byId.set(item.id,item)
     }
-    localList.forEach(add)
-    remoteList.forEach(add)
-    return Array.from(map.values()).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    return [...byId.values()].sort((a,b) => b.updatedAt - a.updatedAt)
   }
 
   const saveWorkoutToApi = async (entry, planObject) => {
-    try {
-      await fetch('/api/workouts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: entry.id,
-          name: entry.name,
-          description: planObject?.description ?? '',
-          yaml_source: entry.source,
-          plan_json: planObject ?? null
-        })
+    const response = await fetch('/api/workouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: entry.id, expectedUserId: userId, name: entry.name,
+        description: planObject?.description ?? '', yaml_source: entry.source
       })
-    } catch (error) {
-      console.warn('Failed to persist workout to API', error)
-    }
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok || data.workout?.id !== entry.id) throw new Error(data.error || 'No confirmation from Workouts.')
+    return workoutFromApi(data.workout)
   }
 
   const buildLibraryWorkouts = () =>
@@ -310,44 +215,7 @@ import '$lib/timer/mobile-workout.css'
 
   const libraryWorkouts = buildLibraryWorkouts()
 
-  const buildSummaryEntries = () => {
-    if (!timeline.length) return []
-    return timeline.map((phase, idx) => {
-      if (phase.type === 'prep') return null
-      const roundLabel =
-        phase.metadata?.roundLabel ??
-        phase.roundId ??
-        (Number.isInteger(phase.roundIndex) ? `Round ${phase.roundIndex + 1}` : 'Round')
-      let setLabel =
-        phase.metadata?.setLabel ??
-        phase.setId ??
-        phase.label ??
-        (phase.type === 'work' ? `Set ${Number(phase.setIndex) + 1 || ''}`.trim() : phase.type)
-
-      if (phase.type === 'roundRest') {
-        setLabel = 'Rest between repeats'
-      } else if (phase.type === 'roundTransition') {
-        setLabel = 'Next round prep'
-      } else if (phase.type === 'transition') {
-        setLabel = phase.label ?? 'Transition'
-      } else if (phase.type === 'rest' && !phase.label) {
-        setLabel = 'Rest between sets'
-      }
-
-      return {
-        id: phase.id ?? `phase-${idx}`,
-        roundLabel,
-        setLabel,
-        phaseIndex: idx,
-        type: phase.type,
-        durationSeconds: phase.durationSeconds ?? phase.duration ?? 0,
-        plannedReps: phase.type === 'work' ? (phase.metadata?.plannedReps ?? null) : null,
-        loggedReps: null,
-        autoFilled: false,
-        weight: phase.type === 'work' ? (phase.metadata?.weight ?? null) : null
-      }
-    }).filter(Boolean)
-  }
+  const buildSummaryEntries = () => summaryForTimeline(timeline)
 
   const buildSummaryKey = () => {
     if (!timeline.length) return ''
@@ -356,7 +224,10 @@ import '$lib/timer/mobile-workout.css'
       .map((phase, idx) => {
         const duration = phase.durationSeconds ?? phase.duration ?? 0
         const repIndex = Number.isInteger(phase.repetitionIndex) ? phase.repetitionIndex : ''
-        return `${phase.type ?? 'phase'}:${phase.roundId ?? phase.roundIndex ?? 'r'}:${phase.setId ?? phase.setIndex ?? 's'}:${repIndex}:${phase.id ?? phase.label ?? idx}:${duration}`
+        const m = phase.metadata
+        const target = JSON.stringify([phase.label,m?.movementId,m?.weight,m?.plannedReps,m?.side,m?.tasks,
+          m?.targetRounds,m?.effort,m?.targetRpm,m?.formatId,m?.goal,m?.style,m?.bells])
+        return `${phase.type ?? 'phase'}:${phase.roundId ?? phase.roundIndex ?? 'r'}:${phase.setId ?? phase.setIndex ?? 's'}:${repIndex}:${phase.id ?? phase.label ?? idx}:${duration}:${target}`
       })
       .join('|')
   }
@@ -451,34 +322,46 @@ import '$lib/timer/mobile-workout.css'
   }
 
   const initialSource = defaultPlanSource.trim()
-  let editorSource = initialSource
-  let lastAppliedSource = initialSource
-let previewResult = tryParsePlan(editorSource)
-let plan =
-  previewResult.plan ??
+  let restoredWorkout = readActiveWorkout(userId)
+  if (restoredWorkout && tryParsePlan(restoredWorkout.source).error) {
+    restoredWorkout = null
+    saveActiveWorkout(null)
+  }
+  let restoringWorkout = Boolean(restoredWorkout)
+  let editorSource = $state(restoredWorkout?.source ?? initialSource)
+  let lastAppliedSource = $state(restoredWorkout?.source ?? initialSource)
+  let previewResult = $derived(tryParsePlan(editorSource))
+  let plan = $state.raw(untrack(() => previewResult.plan) ??
     {
       title: 'Untitled session',
       description: '',
       preStartSeconds: 0,
       preStartLabel: 'Prepare',
       rounds: []
-    }
-  let timeline = buildTimeline(plan)
-  let timelineDuration = computeTimelineDuration(timeline)
-  let roundTotalsMap = buildRoundTotalsMap(timeline)
-  let parseError = previewResult.error ?? null
-  let hasPendingChanges = false
-  let isUsingDefaultSource = true
-  let savedWorkouts = []
-  let confirmSavedDeleteId = null
-  let savedDeleteError = ''
-  let savedDeleteStatus = ''
+    })
+  let timeline = $derived(buildTimeline(plan))
+  let timelineDuration = $derived(computeTimelineDuration(timeline))
+  let roundTotalsMap = $derived(buildRoundTotalsMap(timeline))
+  let parseError = $derived(previewResult.error ?? null)
+  let hasPendingChanges = $derived(editorSource !== lastAppliedSource)
+  let isUsingDefaultSource = $derived(editorSource === initialSource)
+  let savedWorkouts = $state([])
+  let savingWorkout = $state(false)
+  let legacyWorkouts = $state.raw([])
+  let olderCopies = $derived.by(() => {
+    const current = new Map(savedWorkouts.map(item => [item.id,item]))
+    return legacyWorkouts.filter(item => !item.isTemplate && current.get(item.id)?.source !== item.source)
+  })
+  let showLegacy = $state(false)
+  let confirmSavedDeleteId = $state(null)
+  let savedDeleteError = $state('')
+  let savedDeleteStatus = $state('')
   const closeSavedDeleteConfirm = () => {
     confirmSavedDeleteId = null
     savedDeleteError = ''
     savedDeleteStatus = ''
   }
-  let stopConfirmOpen = false
+  let stopConfirmOpen = $state(false)
   const openStopConfirm = () => {
     if (!isTimerRunning && !isTimerPaused) return
     stopConfirmOpen = true
@@ -490,87 +373,87 @@ let plan =
     stopConfirmOpen = false
     stopTimer()
   }
-  let saveName = ''
-  let selectedWorkoutId = null
-  let selectedPlannedWorkoutId = null
-  let fileInputEl
-  let audioEnabled = audioSupported && $settings.timer.audioEnabled
+  let saveName = $state(restoredWorkout?.name ?? '')
+  let selectedWorkoutId = $state(restoredWorkout?.workoutId ?? null)
+  let selectedPlannedWorkoutId = restoredWorkout?.plannedId ?? null
+  let workoutOverviewOpen = $state(false)
+  let loadsOpen = $state(false)
+  let groups = $derived(loadGroups(plan))
+  let fileInputEl = $state()
+  let audioEnabled = $derived(audioSupported && $settings.timer.audioEnabled)
   let audioAvailable = false
-  let notificationsEnabled = $settings.timer.notificationsEnabled
+  let notificationsEnabled = $derived(canUseNotifications && $settings.timer.notificationsEnabled)
   let notificationPermission = canUseNotifications ? window.Notification.permission : 'denied'
-  let ttsEnabled = $settings.timer.ttsEnabled
-  let announcementSchedule = []
-  let announcementState = {
+  let ttsEnabled = $derived($settings.timer.ttsEnabled)
+  let announcementSchedule = $derived(buildAnnouncementSchedule(timeline))
+  let announcementState = $state.raw({
     phaseIndex: -1,
     spokenIds: new Set()
-  }
+  })
   let ttsStatusMessage = ''
-  let openAiKey = ''
-  let openAiVoice = $settings.timer.openAiVoice ?? 'alloy'
+  let openAiKey = $derived($settings.openAiKey ?? '')
+  let openAiVoice = $derived($settings.timer.openAiVoice ?? 'alloy')
   let isTtsTestRunning = false
   let ttsTestStatus = ''
   const openAiVoiceOptions = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer', 'coral', 'verse', 'ballad', 'ash', 'sage', 'marin', 'cedar', 'cello', 'harp', 'melody', 'piano']
-  let storageReady = false
-  let aiPrompt = ''
-  let aiStatus = ''
-  let aiError = ''
-  let isGenerating = false
-  let aiEditInstructions = ''
-  let aiEditStatus = ''
-  let aiEditError = ''
-  let isAiEditing = false
-  let shareCopyStatus = ''
-  let shareImportValue = ''
-  let shareImportStatus = ''
-  let shareMagicString = ''
-  let ttsPrefetchAllDone = false
-  let enableMetronome = $settings.timer.enableMetronome
-  let enableOverlayBigPictureFullscreen = $settings.timer.enableOverlayBigPictureFullscreen === true
-  let timerPanelEl
-  let isFullscreenSupported = false
-  let isFullscreen = false
-  let fullscreenOverlayActive = false
-  let mobileWorkout = false
+  let storageReady = $state(false)
+  let aiPrompt = $state('')
+  let aiStatus = $state('')
+  let aiError = $state('')
+  let isGenerating = $state(false)
+  let aiEditInstructions = $state('')
+  let aiEditStatus = $state('')
+  let aiEditError = $state('')
+  let isAiEditing = $state(false)
+  let shareCopyStatus = $state('')
+  let shareImportValue = $state('')
+  let shareImportStatus = $state('')
+  let shareMagicString = $derived.by(() => {
+      if (!editorSource) return ''
+      try {
+        const compressed = compressToEncodedURIComponent(editorSource)
+        return compressed ? `gswt:${compressed}` : ''
+      } catch (error) {
+        console.warn('Failed to compress magic string', error)
+        return ''
+      }
+    })
+  let ttsPrefetchAllDone = $state(false)
+  let enableMetronome = $derived($settings.timer.enableMetronome)
+  let enableOverlayBigPictureFullscreen = $derived($settings.timer.enableOverlayBigPictureFullscreen === true)
+  let timerPanelEl = $state()
+  let isFullscreenSupported = $state(false)
+  let isFullscreen = $state(false)
+  let fullscreenOverlayActive = $derived(Boolean(isFullscreen && showInlineSlot && enableOverlayBigPictureFullscreen && !mobileWorkout))
+  let mobileWorkout = $state(false)
   let removeViewportListener = () => {}
-  let roundEditorOpen = false
-  let roundEditorIndex = null
-  let roundEditorData = null
+  let roundEditorOpen = $state(false)
+  let roundEditorIndex = $state(null)
+  let roundEditorData = $state(null)
   let lastPhase = null
-  let setEditorOpen = false
-  let setEditorRoundIndex = null
-  let setEditorSetIndex = null
-  let setEditorData = null
-  let planEditorOpen = false
+  let setEditorOpen = $state(false)
+  let setEditorRoundIndex = $state(null)
+  let setEditorSetIndex = $state(null)
+  let setEditorData = $state(null)
+  let planEditorOpen = $state(false)
   let summaryPlanKeyValue = ''
-  let summaryNeedsFullRebuild = false
+  let summaryNeedsFullRebuild = $state(false)
   let latestRepCountValue = null
   let unsubscribeLatestRep = null
   let pendingSkipReset = false
-  let skipDelayActive = false
-  let skipDelayRemainingSeconds = 0
+  let skipDelayActive = $state(false)
+  let skipDelayRemainingSeconds = $state(0)
   let skipDelayEndsAtMs = null
   let skipDelayHandle = null
   let lastFinalizedPhaseIndex = -1
   let autoOpenedSummaryOnComplete = false
-  let sessionStartMs = null
-  let pendingInitialWorkoutId = ''
-  let pendingInitialPlannedId = ''
+  let sessionStartMs = restoredWorkout?.startedAt ?? null
+  let loadingSelection = $state(false)
   const getSummaryTitle = () => {
     const fromSave = (saveName ?? '').trim()
     const fromPlan = (plan?.title ?? '').trim()
     return fromSave || fromPlan || 'Workout'
   }
-  $: openAiKey = $settings.openAiKey ?? ''
-  $: if ($settings.timer.audioEnabled !== audioEnabled) audioEnabled = audioSupported && $settings.timer.audioEnabled
-  $: if ($settings.timer.notificationsEnabled !== notificationsEnabled) notificationsEnabled = $settings.timer.notificationsEnabled
-  $: if ($settings.timer.ttsEnabled !== ttsEnabled) ttsEnabled = $settings.timer.ttsEnabled
-  $: if ($settings.timer.enableMetronome !== enableMetronome) enableMetronome = $settings.timer.enableMetronome
-  $: if (($settings.timer.enableOverlayBigPictureFullscreen === true) !== enableOverlayBigPictureFullscreen) {
-    enableOverlayBigPictureFullscreen = $settings.timer.enableOverlayBigPictureFullscreen === true
-  }
-  $: if ($settings.timer.openAiVoice && $settings.timer.openAiVoice !== openAiVoice) openAiVoice = $settings.timer.openAiVoice
-  $: fullscreenOverlayActive = Boolean(isFullscreen && showInlineSlot && enableOverlayBigPictureFullscreen && !mobileWorkout)
-  $: emitState()
 
   export function start() {
     startTimer()
@@ -646,17 +529,8 @@ let plan =
   const openSettings = () => openSettingsModal()
 
   const emitState = () => {
-    dispatch('state', {
-      status: displayStatusMessage,
-      isRunning: isTimerRunning,
-      isPaused: isTimerPaused,
-      activePhase,
-      activePhaseIndex,
-      nextPhase,
-      phaseRemainingSeconds,
-      phaseProgressPercent,
-      overallProgressPercent,
-      totalRemainingSeconds,
+    onState?.({
+      ...getState(),
       planTitle: plan.title,
       planDescription: plan.description,
       planRounds: plan.rounds?.length ?? 0
@@ -720,7 +594,6 @@ let plan =
     if (raw === undefined || raw === null || raw === '') return fallback
     return Math.max(Number(raw) || 0, 0)
   }
-
 
   const fullscreenChangeEvents = [
     'fullscreenchange',
@@ -945,6 +818,7 @@ let plan =
   let wakeLockSentinel = null
   let wakeLockActive = false
   let wakeLockListenerAttached = false
+  let wakeLockEnabled = false
 
   const canRequestWakeLock =
     typeof navigator !== 'undefined' && navigator?.wakeLock && typeof navigator.wakeLock.request === 'function'
@@ -980,10 +854,11 @@ let plan =
     }
   }
 
-  const handleVisibilityChange = async () => {
-    if (typeof document === 'undefined') return
-    if (document.visibilityState === 'visible' && !wakeLockActive) {
-      await acquireWakeLock()
+  const handleVisibilityChange = () => {
+    persistSession()
+    if (document.visibilityState === 'visible') {
+      timerWorker?.postMessage({ type: 'sync' })
+      if (wakeLockEnabled && !wakeLockActive) void acquireWakeLock()
     }
   }
 
@@ -1108,6 +983,14 @@ let plan =
   }
 
   onDestroy(() => {
+    if (latestClock) refreshSummaryTime()
+    persistSession()
+    timerWorker?.terminate()
+    timerWorker = null
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', persistSession)
+      window.removeEventListener('pageshow', handleVisibilityChange)
+    }
     removeViewportListener()
     stopAllSpeech()
     clearSkipDelay()
@@ -1171,11 +1054,11 @@ let plan =
   }
 
   const openLibraryModal = () => {
+    showLegacy = false
     libraryModalOpen = true
   }
 
-  const handleLibraryTemplateSelect = (event) => {
-    const workout = event?.detail?.workout
+  const handleLibraryTemplateSelect = ({ workout }) => {
     if (!workout) return
     const result = tryParsePlan(workout.source)
     if (result.error || !result.plan) {
@@ -1203,115 +1086,78 @@ let plan =
     aiStatus = `Loaded "${workout.name}" from library.`
   }
 
-  $: previewResult = tryParsePlan(editorSource)
-  $: hasPendingChanges = editorSource !== lastAppliedSource
-  $: isUsingDefaultSource = editorSource === initialSource
-  $: previewTotals = previewResult.plan ? computePlanTotals(previewResult.plan) : null
-  $: parseError = previewResult.error ?? null
-  $: timeline = buildTimeline(plan)
-  $: planTotals = computePlanTotals(plan)
-  $: timelineDuration = computeTimelineDuration(timeline)
-  $: roundTotalsMap = buildRoundTotalsMap(timeline)
-  $: if (pendingInitialWorkoutId && savedWorkouts.length) {
-    const match = findWorkoutById(pendingInitialWorkoutId)
-    if (match) {
-      loadWorkout(match)
-      pendingInitialWorkoutId = ''
-    }
+  let timerWorker
+  let isTimerRunning = $state(Boolean(restoredWorkout && !restoredWorkout.clock.paused))
+  let isTimerPaused = $state(Boolean(restoredWorkout?.clock.paused))
+  let latestClock = restoredWorkout?.clock ?? null
+  let finishedClock = null
+
+  function readClock() {
+    if (!latestClock) return finishedClock
+    const now = Date.now()
+    const clock = new WorkoutClock(timeline.map(p => p.duration * 1000), now, latestClock)
+    return clock.read(now)
   }
-  $: if (pendingInitialPlannedId) {
-    loadPlannedWorkout(pendingInitialPlannedId)
-    pendingInitialPlannedId = ''
-  }
-  $: {
-    const nextEntries = buildSummaryEntries()
-    const nextKey = buildSummaryKey()
-    summaryPlanKeyValue = nextKey
-    if (summaryNeedsFullRebuild) {
-      setSummaryEntries(nextEntries, nextKey)
-      summaryNeedsFullRebuild = false
-    } else {
-      seedSummaryEntries(nextEntries, nextKey)
-    }
-  }
-  $: {
-    announcementSchedule = buildAnnouncementSchedule(timeline)
-    console.debug('[tts] announcement schedule rebuilt', {
-      phases: timeline.length,
-      entries: announcementSchedule.length
+
+  function refreshSummaryTime() {
+    const clock = readClock()
+    setSummaryMetadata({
+      userId,
+      wodSource: plan?.wod ? lastAppliedSource : undefined,
+      title: getSummaryTitle(),
+      workoutId: selectedWorkoutId,
+      plannedWorkoutId: selectedPlannedWorkoutId,
+      startedAt: sessionStartMs,
+      finishedAt: clock?.sampledAt,
+      ...(clock ? recordedTiming(timeline.map(p => p.duration), clock) : { durationSeconds: timelineDuration })
     })
   }
-  $: if (!enableMetronome) {
-    stopMetronomePlayback()
-  } else if (enableMetronome && isTimerRunning && !skipDelayActive && activePhase?.type === 'work') {
-    startMetronomeForPhase(activePhase, phaseRemainingMs / 1000)
-  }
-  $: if (!isTimerRunning && !isTimerPaused) {
-    announcementState = {
-      phaseIndex: -1,
-      lastTriggerMs: -1,
-      spokenIds: new Set()
-    }
-    ttsPrefetchAllDone = false
-  }
-  $: if (!isTimerRunning && !isTimerPaused) {
-    totalDurationMs = timelineDuration * 1000
-    if (timerStatusMessage !== 'Workout complete') {
-      elapsedMs = 0
-      phaseRemainingMs = 0
-      activePhaseIndex = -1
-      activePhase = null
-    }
-  }
-  $: phaseRemainingSeconds = Math.max(Math.ceil(phaseRemainingMs / 1000), 0)
-  $: totalRemainingMs = Math.max(totalDurationMs - elapsedMs, 0)
-  $: totalRemainingSeconds = Math.max(Math.ceil(totalRemainingMs / 1000), 0)
-  $: phaseProgress =
-    activePhase && activePhase.durationSeconds
-      ? Math.min(
-          (activePhase.durationSeconds * 1000 - phaseRemainingMs) /
-            (activePhase.durationSeconds * 1000),
-          1
-        )
-      : 0
-  $: overallProgress =
-    totalDurationMs > 0 ? Math.min(elapsedMs / totalDurationMs, 1) : 0
-  $: phaseProgressPercent = Math.round(phaseProgress * 100)
-  $: overallProgressPercent = Math.round(overallProgress * 100)
-  $: phasePositionLabel =
-    activePhaseIndex >= 0 ? `Phase ${activePhaseIndex + 1} / ${timeline.length}` : 'No phase active'
-  $: nextPhase =
-    activePhaseIndex >= 0 && activePhaseIndex + 1 < timeline.length
-      ? timeline[activePhaseIndex + 1]
-      : null
-  $: canStartTimer = !parseError && timeline.length > 0 && !isTimerRunning && !isTimerPaused
-  $: canSkipPhase =
-    (isTimerRunning || isTimerPaused) &&
-    activePhaseIndex >= 0 &&
-    activePhaseIndex < timeline.length - 1 &&
-    !skipDelayActive
-  $: displayStatusMessage = skipDelayActive
-    ? `Next work in ${skipDelayRemainingSeconds}s…`
-    : timerStatusMessage
 
-  let timerWorker
-  let isTimerRunning = false
-  let isTimerPaused = false
   let lastTickId = null
   let lastTickTimestamp = null
-  let activePhaseIndex = -1
-  let activePhase = null
-  let phaseRemainingMs = 0
-  let elapsedMs = 0
-  let totalDurationMs = timelineDuration * 1000
-  let timerStatusMessage = 'Timer idle'
-  let displayStatusMessage = timerStatusMessage
-  let timerError = null
-  let showYamlHelp = false
-  let libraryModalOpen = false
-  let editorOpen = false
-  let nextWorkCountdownIndex = null
-  let workFinishCountdownIndex = null
+  let activePhaseIndex = $state(-1)
+  let activePhase = $state.raw(null)
+  let phaseRemainingMs = $state(0)
+  let elapsedMs = $state(0)
+  let totalDurationMs = $state(untrack(() => timelineDuration * 1000))
+  let timerStatusMessage = $state('Timer idle')
+  let displayStatusMessage = $derived(skipDelayActive
+      ? `Next work in ${skipDelayRemainingSeconds}s…`
+      : timerStatusMessage)
+  let timerError = $state(null)
+  let showYamlHelp = $state(false)
+  let libraryModalOpen = $state(false)
+  let editorOpen = $state(false)
+  let countdownPhase = null
+
+  const persistSession = () => {
+    if (restoringWorkout || !latestClock || (!isTimerRunning && !isTimerPaused)) return
+    // Save the observed phase's reps too, even if it ends while this page is unmounted.
+    // Do not finalize it here: counting may continue when the user returns.
+    const entries = get(summaryEntries).map((entry) =>
+      showInlineSlot && activePhase?.metadata?.repCounterEnabled && activePhaseIndex !== lastFinalizedPhaseIndex &&
+        entry.phaseIndex === activePhaseIndex && entry.type === 'work' && latestRepCountValue !== null &&
+          (!entry.prescription || latestRepCountValue > 0)
+        ? { ...entry, loggedReps: latestRepCountValue, autoFilled: true }
+        : entry)
+    saveActiveWorkout({
+      version: 1, userId, source: lastAppliedSource, name: getSummaryTitle(),
+      workoutId: selectedWorkoutId, plannedId: selectedPlannedWorkoutId,
+      startedAt: sessionStartMs ?? Date.now(), clock: latestClock,
+      phaseIndex: activePhaseIndex, reps: latestRepCountValue,
+      entries, lastFinalizedPhaseIndex
+    })
+  }
+
+  const updateClockForAction = (action, resumeAt = null) => {
+    if (!latestClock) return
+    const now = Date.now()
+    const clock = new WorkoutClock(timeline.map((phase) => phase.duration * 1000), now, latestClock)
+    latestClock = action === 'pause' ? clock.pause(now, resumeAt) : clock.resume(now)
+    elapsedMs = latestClock.elapsedMs
+    phaseRemainingMs = latestClock.phaseRemainingMs
+    persistSession()
+  }
 
   const initWorker = () => {
     if (timerWorker) return
@@ -1320,19 +1166,25 @@ let plan =
     timerWorker.addEventListener('message', (event) => {
       const message = event.data ?? {}
       const { type, tickId } = message
-
+      if (type !== 'started' && type !== 'error' && tickId !== lastTickId) return
+      // A scheduled tick may already be in transit when Pause or Resume is
+      // clicked. Keep the synchronous checkpoint until the worker catches up.
+      const stale = message.snapshot && message.snapshot.paused !== isTimerPaused
+      if (stale && type === 'tick') return
+      if (message.snapshot && !(stale && type === 'phaseStarted')) latestClock = message.snapshot
+      try {
       if (type === 'started') {
-        isTimerRunning = true
-        isTimerPaused = false
+        isTimerRunning = !message.paused
+        isTimerPaused = message.paused === true
         timerError = null
-        timerStatusMessage = 'Timer running'
+        timerStatusMessage = isTimerPaused ? 'Timer paused' : 'Timer running'
         lastTickId = tickId
         lastTickTimestamp = message.timestamp ?? Date.now()
         activePhaseIndex = -1
         activePhase = null
         lastPhase = null
         phaseRemainingMs = 0
-        elapsedMs = 0
+        elapsedMs = message.elapsedMs ?? 0
         totalDurationMs = message.totalDurationMs ?? timelineDuration * 1000
         return
       }
@@ -1348,28 +1200,40 @@ let plan =
         timerStatusMessage = isTimerPaused ? 'Timer paused' : 'Timer running'
         activePhaseIndex = message.phaseIndex
         activePhase = message.phase ?? null
-        phaseRemainingMs =
-          (message.phase?.durationSeconds ? message.phase.durationSeconds * 1000 : 0) ?? 0
+        phaseRemainingMs = message.phaseRemainingMs ?? (message.phase?.durationSeconds ?? 0) * 1000
+        elapsedMs = message.elapsedMs ?? elapsedMs
         lastTickTimestamp = Date.now()
-        nextWorkCountdownIndex = null
-        workFinishCountdownIndex = null
+        countdownPhase = null
         announcementState = {
           phaseIndex: activePhaseIndex,
           spokenIds: new Set()
         }
         const phaseChangeReason = pendingSkipReset ? 'skip' : 'progress'
         pendingSkipReset = false
-        dispatch('phaseChange', {
-          phaseIndex: activePhaseIndex,
-          phase: activePhase,
-          previousPhase: lastPhase,
-          reason: phaseChangeReason
-        })
+        if (message.restored && restoredWorkout) {
+          const reps = restoredWorkout.phaseIndex === activePhaseIndex ? restoredWorkout.reps ?? 0 : 0
+          latestRepCountValue = reps
+          onRestore?.({ phase: activePhase, reps, paused: isTimerPaused })
+          // Let the counter apply its exercise mode before restoring the count.
+          void tick().then(() => {
+            restoringWorkout = false
+            restoredWorkout = null
+            persistSession()
+          })
+        } else {
+          latestRepCountValue = showInlineSlot ? 0 : null
+          onPhaseChange?.({
+            phaseIndex: activePhaseIndex,
+            phase: activePhase,
+            previousPhase: lastPhase,
+            reason: phaseChangeReason
+          })
+        }
         console.debug('[tts] phaseStarted reset announcement state', {
           phaseIndex: activePhaseIndex,
           phaseId: activePhase?.id
         })
-        if (audioEnabled) {
+        if (audioEnabled && !message.restored && !isTimerPaused) {
           if (!audioAvailable) {
             ensureAudioReady()
           }
@@ -1381,13 +1245,13 @@ let plan =
             }
           }
         }
-        if (!skipDelayActive && notificationsEnabled && activePhase) {
+        if (!message.restored && !skipDelayActive && !isTimerPaused && notificationsEnabled && activePhase) {
           maybeNotifyPhase(activePhase)
         }
         stopAllSpeech()
 
-        if (enableMetronome && !skipDelayActive) {
-          const durationSeconds = activePhase?.durationSeconds ?? 0
+        if (enableMetronome && !skipDelayActive && !isTimerPaused) {
+          const durationSeconds = phaseRemainingMs / 1000
           startMetronomeForPhase(activePhase, durationSeconds)
         }
 
@@ -1434,42 +1298,23 @@ let plan =
         }
         lastTickTimestamp = message.timestamp ?? Date.now()
         elapsedMs = message.elapsedMs ?? elapsedMs
+        const beforeTick = phaseRemainingMs
         phaseRemainingMs = message.phaseRemainingMs ?? phaseRemainingMs
         totalDurationMs = message.totalDurationMs ?? totalDurationMs
         const phaseIndex = activePhaseIndex
-        if (
-          nextPhase &&
-          nextPhase.type === 'work' &&
-          phaseRemainingMs > 0 &&
-          phaseRemainingMs <= 3000 &&
-          nextWorkCountdownIndex !== phaseIndex
-        ) {
-          nextWorkCountdownIndex = phaseIndex
-          if (audioEnabled) {
-            if (!audioAvailable) {
-              ensureAudioReady()
-            }
-            if (audioAvailable) {
-              playCountdown()
-            }
-          }
+        if (!isTimerRunning || document.visibilityState !== 'visible') return
+        const guide = handGuide(activePhase, phaseRemainingMs / 1000)
+        if (guide && beforeTick > guide.halfway * 1000 && !guide.switchIn &&
+          phaseRemainingMs > 3000 && audioEnabled && audioAvailable) {
+          playCue('transition')
         }
-
-        if (
-          activePhase &&
-          activePhase.type === 'work' &&
-          phaseRemainingMs > 0 &&
-          phaseRemainingMs <= 3000 &&
-          workFinishCountdownIndex !== phaseIndex
-        ) {
-          workFinishCountdownIndex = phaseIndex
+        // Adjacent work windows share a single three-second countdown.
+        if ((nextPhase?.type === 'work' || activePhase?.type === 'work') &&
+          phaseRemainingMs > 0 && phaseRemainingMs <= 3000 && countdownPhase !== phaseIndex) {
+          countdownPhase = phaseIndex
           if (audioEnabled) {
-            if (!audioAvailable) {
-              ensureAudioReady()
-            }
-            if (audioAvailable) {
-              playCountdown()
-            }
+            if (!audioAvailable) ensureAudioReady()
+            if (audioAvailable) playCountdown(Math.ceil(phaseRemainingMs / 1000))
           }
         }
 
@@ -1481,7 +1326,7 @@ let plan =
             phaseIndex,
             inPhaseElapsedMs,
             triggeredCache: announcementState.spokenIds
-          })
+          }).filter((item) => inPhaseElapsedMs - item.triggerMs < 1500)
           if (announcements.length) {
             console.debug('[tts] due announcements', {
               phaseIndex,
@@ -1523,6 +1368,12 @@ let plan =
 
       if (type === 'completed') {
         if (tickId !== lastTickId) return
+        saveActiveWorkout(null)
+        restoringWorkout = false
+        restoredWorkout = null
+        finishedClock = latestClock
+        latestClock = null
+        refreshSummaryTime()
         clearSkipDelay()
         if (activePhase && activePhase.type === 'work') {
           finalizeWorkPhase(activePhaseIndex)
@@ -1534,9 +1385,8 @@ let plan =
         activePhase = null
         phaseRemainingMs = 0
         elapsedMs = totalDurationMs
-        nextWorkCountdownIndex = null
-        workFinishCountdownIndex = null
-        dispatch('stop', { reason: 'completed' })
+        countdownPhase = null
+        onStop?.({ reason: 'completed' })
         const shouldAutoOpen = $settings.timer.autoOpenSummaryOnComplete !== false
         if (isBrowser && shouldAutoOpen && !autoOpenedSummaryOnComplete) {
           autoOpenedSummaryOnComplete = true
@@ -1554,8 +1404,7 @@ let plan =
         elapsedMs = message.elapsedMs ?? elapsedMs
         phaseRemainingMs = message.phaseRemainingMs ?? phaseRemainingMs
         activePhaseIndex = message.phaseIndex ?? activePhaseIndex
-        nextWorkCountdownIndex = null
-        workFinishCountdownIndex = null
+        countdownPhase = null
         return
       }
 
@@ -1565,13 +1414,18 @@ let plan =
         isTimerRunning = true
         isTimerPaused = false
         timerStatusMessage = 'Timer running'
-        nextWorkCountdownIndex = null
-        workFinishCountdownIndex = null
+        clearSkipDelay()
+        onResume?.()
+        countdownPhase = null
         return
       }
 
       if (type === 'stopped') {
         if (tickId !== lastTickId) return
+        finishedClock = message.snapshot ?? finishedClock
+        latestClock = null
+        refreshSummaryTime()
+        saveActiveWorkout(null)
         clearSkipDelay()
         autoOpenedSummaryOnComplete = false
         isTimerRunning = false
@@ -1585,8 +1439,7 @@ let plan =
         activePhaseIndex = -1
         activePhase = null
         phaseRemainingMs = 0
-        nextWorkCountdownIndex = null
-        workFinishCountdownIndex = null
+        countdownPhase = null
         return
       }
 
@@ -1596,6 +1449,9 @@ let plan =
         isTimerRunning = false
         isTimerPaused = false
         return
+      }
+      } finally {
+        persistSession()
       }
     })
 
@@ -1630,8 +1486,7 @@ let plan =
     timerStatusMessage = 'Starting timer…'
     timerError = null
     isTimerPaused = false
-    nextWorkCountdownIndex = null
-    workFinishCountdownIndex = null
+    countdownPhase = null
     activePhaseIndex = -1
     activePhase = null
     phaseRemainingMs = 0
@@ -1648,39 +1503,34 @@ let plan =
     })
     const key = buildSummaryKey()
     summaryPlanKeyValue = key
+    summaryRpe.set(null)
     setSummaryEntries(buildSummaryEntries(), key)
     lastFinalizedPhaseIndex = -1
+    finishedClock = null
     sessionStartMs = Date.now()
-    setSummaryMetadata({
-      title: getSummaryTitle(),
-      workoutId: selectedWorkoutId,
-      plannedWorkoutId: selectedPlannedWorkoutId,
-      startedAt: sessionStartMs,
-      durationSeconds: timelineDuration
-    })
-    dispatch('start')
+    latestClock = new WorkoutClock(timeline.map((phase) => phase.duration * 1000), sessionStartMs).read(sessionStartMs)
+    isTimerRunning = true
+    persistSession()
+    refreshSummaryTime()
+    onStart?.()
   }
 
   const stopTimer = () => {
     if (!timerWorker || (!isTimerRunning && !isTimerPaused)) return
     clearSkipDelay()
+    if (activePhase?.type === 'work') finalizeWorkPhase(activePhaseIndex)
+    finishedClock = readClock()
+    latestClock = null
+    saveActiveWorkout(null)
     timerStatusMessage = 'Stopping timer…'
     isTimerRunning = false
     isTimerPaused = false
-    nextWorkCountdownIndex = null
-    workFinishCountdownIndex = null
+    countdownPhase = null
     stopAllSpeech()
     timerWorker.postMessage({ type: 'stop', payload: { reason: 'manual-stop' } })
     emitState()
-    setSummaryMetadata({
-      title: getSummaryTitle(),
-      workoutId: selectedWorkoutId,
-      plannedWorkoutId: selectedPlannedWorkoutId,
-      startedAt: sessionStartMs,
-      finishedAt: Date.now(),
-      durationSeconds: timelineDuration
-    })
-    dispatch('stop')
+    refreshSummaryTime()
+    onStop?.()
   }
 
   const pauseTimer = () => {
@@ -1688,20 +1538,13 @@ let plan =
     timerStatusMessage = 'Pausing…'
     isTimerRunning = false
     isTimerPaused = true
-    nextWorkCountdownIndex = null
-    workFinishCountdownIndex = null
+    countdownPhase = null
     stopAllSpeech()
+    updateClockForAction('pause')
     timerWorker.postMessage({ type: 'pause' })
     emitState()
-    setSummaryMetadata({
-      title: getSummaryTitle(),
-      workoutId: selectedWorkoutId,
-      plannedWorkoutId: selectedPlannedWorkoutId,
-      startedAt: sessionStartMs,
-      finishedAt: Date.now(),
-      durationSeconds: timelineDuration
-    })
-    dispatch('pause')
+    refreshSummaryTime()
+    onPause?.()
   }
 
   const resumeTimer = () => {
@@ -1710,11 +1553,10 @@ let plan =
     timerStatusMessage = 'Resuming…'
     isTimerRunning = true
     isTimerPaused = false
-    nextWorkCountdownIndex = null
-    workFinishCountdownIndex = null
+    countdownPhase = null
+    updateClockForAction('resume')
     timerWorker.postMessage({ type: 'resume' })
     emitState()
-    dispatch('resume')
   }
 
   const handleTimerTap = () => {
@@ -1727,12 +1569,12 @@ let plan =
 
   const finalizeWorkPhase = (phaseIndex) => {
     if (!Number.isInteger(phaseIndex) || phaseIndex < 0) return
-    if (phaseIndex === lastFinalizedPhaseIndex) return
+    if (phaseIndex === lastFinalizedPhaseIndex || !showInlineSlot || !timeline[phaseIndex]?.metadata?.repCounterEnabled) return
     const currentCount =
       latestRepCountValue === null || latestRepCountValue === undefined
         ? get(summaryLatestRepCount)
         : latestRepCountValue
-    if (currentCount === null || currentCount === undefined) return
+    if (currentCount == null || plan.wod && currentCount === 0) return
     applyRepCountToPhase(phaseIndex, currentCount, summaryPlanKeyValue)
     lastFinalizedPhaseIndex = phaseIndex
   }
@@ -1748,23 +1590,26 @@ let plan =
         ...item,
         loggedReps: prev.loggedReps ?? item.loggedReps ?? null,
         autoFilled: prev.autoFilled ?? item.autoFilled ?? false,
-        weight: prev.weight ?? item.weight ?? null
+        weight: prev.weight ?? item.weight ?? null,
+        ...(prev.circuit ? { circuit: prev.circuit } : {}),
+        ...(item.prescription && prev.prescription?.movement === item.prescription.movement ? {
+          prescription: {
+            ...item.prescription,
+            ...(prev.prescription.performed ? { performed: true } : {}),
+            ...(prev.prescription.quality ? { quality:prev.prescription.quality } : {})
+          }
+        } : {})
       }
     })
   }
 
-  const openSummary = () => {
+  const openSummary = async () => {
+    workoutOverviewOpen = false
+    if (getFullscreenElement() === timerPanelEl) await exitFullscreen()
     const key = buildSummaryKey()
     summaryPlanKeyValue = key
     setSummaryEntries(mergeSummaryEntries(buildSummaryEntries()), key)
-    setSummaryMetadata({
-      title: getSummaryTitle(),
-      workoutId: selectedWorkoutId,
-      plannedWorkoutId: selectedPlannedWorkoutId,
-      startedAt: sessionStartMs,
-      finishedAt: Date.now(),
-      durationSeconds: timelineDuration
-    })
+    refreshSummaryTime()
     openSummaryModal()
   }
 
@@ -1777,11 +1622,10 @@ let plan =
     const delaySeconds = Math.max(Math.round(resolveSkipDelaySeconds()), 0)
     const shouldDelay = delaySeconds > 0 && isTimerRunning && nextPhase?.type === 'work'
     timerStatusMessage = 'Skipping phase…'
-    nextWorkCountdownIndex = null
-    workFinishCountdownIndex = null
+    countdownPhase = null
     stopAllSpeech()
     pendingSkipReset = true
-    dispatch('phaseChange', {
+    onPhaseChange?.({
       phaseIndex: activePhaseIndex,
       phase: activePhase,
       previousPhase: activePhase,
@@ -1791,8 +1635,8 @@ let plan =
     if (shouldDelay && beginSkipDelay(delaySeconds)) {
       isTimerRunning = false
       isTimerPaused = true
-      timerWorker.postMessage({ type: 'pause' })
-      dispatch('pause')
+      timerWorker.postMessage({ type: 'pause', payload: { resumeAt: skipDelayEndsAtMs } })
+      onPause?.()
     }
     emitState()
   }
@@ -2037,8 +1881,7 @@ Rules:
     roundEditorData = null
   }
 
-  const handleRoundSave = (event) => {
-    const detail = event?.detail ?? {}
+  const handleRoundSave = (detail) => {
     const index = Number.isInteger(detail.roundIndex) ? detail.roundIndex : roundEditorIndex
     if (!Number.isInteger(index) || index < 0) {
       closeRoundEditor()
@@ -2084,8 +1927,7 @@ Rules:
     setEditorData = null
   }
 
-  const handleSetSave = (event) => {
-    const detail = event?.detail ?? {}
+  const handleSetSave = (detail) => {
     const roundIndex = Number.isInteger(detail.roundIndex)
       ? detail.roundIndex
       : setEditorRoundIndex
@@ -2136,8 +1978,7 @@ Rules:
     planEditorOpen = false
   }
 
-  const handlePlanSave = (event) => {
-    const values = event?.detail?.values ?? {}
+  const handlePlanSave = ({ values }) => {
     applyPlanUpdate((rawPlan) => {
       const nextTitle = values.title?.trim()
       if (nextTitle) {
@@ -2165,8 +2006,8 @@ Rules:
     closePlanEditor()
   }
 
-  const handleSaveWorkout = () => {
-    if (previewResult.error || !previewResult.plan) return
+  const handleSaveWorkout = async () => {
+    if (savingWorkout || previewResult.error || !previewResult.plan) return
     const normalizedName =
       saveName?.trim() || previewResult.plan.title?.trim() || 'Untitled session'
     if (!normalizedName) return
@@ -2181,19 +2022,25 @@ Rules:
       id,
       name: normalizedName,
       source: editorSource,
-      updatedAt: now
+      updatedAt: now,
+      pending: true
     }
-
-    const others = savedWorkouts.filter((item) => item.id !== id && item.name !== normalizedName)
-    savedWorkouts = [entry, ...others]
-    persistSavedWorkouts(savedWorkouts)
-    saveWorkoutToApi(entry, previewResult.plan)
-    pushToast('Workout saved.', 'success')
-
+    savedWorkouts = [entry, ...savedWorkouts.filter(item => item.id !== id)]
+    const local = persistSavedWorkouts(savedWorkouts)
     selectedWorkoutId = id
     saveName = normalizedName
     plan = previewResult.plan
     lastAppliedSource = editorSource
+    savingWorkout = true
+    try {
+      const confirmed = await saveWorkoutToApi(entry, previewResult.plan)
+      savedWorkouts = savedWorkouts.map(item=>item.id === id ? confirmed : item)
+      persistSavedWorkouts(savedWorkouts)
+      pushToast('Workout saved.', 'success')
+    } catch (error) {
+      const problem = error?.message || 'Connection interrupted.'
+      pushToast(problem + (local ? ' Saved on this device only. Save again to sync.' : ' Download your YAML to keep a copy.'), 'error')
+    } finally { savingWorkout = false }
   }
 
   const loadWorkout = (workout) => {
@@ -2219,9 +2066,21 @@ Rules:
     }
   }
 
-  const deleteWorkout = (id) => {
+  const deleteWorkout = async (id) => {
+    const entry = findWorkoutById(id)
+    if (!entry || entry.isTemplate || savingWorkout || savedDeleteStatus === 'Deleting…') return
     savedDeleteStatus = 'Deleting…'
     savedDeleteError = ''
+    if (!entry.pending) {
+      try {
+        const res = await fetch('/api/workouts/' + encodeURIComponent(id), {method:'DELETE'})
+        if (!res.ok) throw new Error()
+      } catch {
+        savedDeleteStatus = ''
+        savedDeleteError = 'Could not remove the workout. Try again.'
+        return
+      }
+    }
     savedWorkouts = savedWorkouts.filter((item) => item.id !== id)
     persistSavedWorkouts(savedWorkouts)
     if (selectedWorkoutId === id) {
@@ -2243,12 +2102,13 @@ Rules:
 
   const loadPlannedWorkout = async (id) => {
     try {
-      const res = await fetch(`/api/planned-workouts/${id}`)
+      const res = await fetch(`/api/planned-workouts/${encodeURIComponent(id)}`, { cache:'no-store', signal: AbortSignal.timeout(10000) })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data?.item) return
+      if (!res.ok || !data?.item) throw new Error('Planned session unavailable.')
       const item = data.item
       const source = item.yaml_source ?? ''
       const parsed = tryParsePlan(source)
+      if (parsed.error || !parsed.plan) throw new Error('Invalid planned workout.')
       const itemTitle =
         typeof item.title === 'string' ? item.title.trim() : item.title ? String(item.title).trim() : ''
       editorSource = source
@@ -2275,6 +2135,8 @@ Rules:
         activePhaseIndex = -1
       }
     } catch (error) {
+      timerError = 'Could not load this session. Open Planner or choose another workout.'
+      plan = { rounds: [] }
       console.warn('Failed to load planned workout', error)
     }
   }
@@ -2386,32 +2248,69 @@ Rules:
     unsubscribeLatestRep = summaryLatestRepCount.subscribe((value) => {
       latestRepCountValue = value
     })
-    pendingInitialWorkoutId = initialWorkoutId
-    pendingInitialPlannedId = initialPlannedId
-    if (typeof window !== 'undefined') {
-      try {
-        const storedVoice = window.localStorage.getItem('gs_ai_timer_openai_voice')
-        if (storedVoice && openAiVoiceOptions.includes(storedVoice)) {
-          openAiVoice = storedVoice
-        }
-        const storedMetronome = window.localStorage.getItem('gs_ai_timer_metronome_enabled')
-        if (storedMetronome !== null) {
-          enableMetronome = storedMetronome === 'true'
-        }
-      } catch (error) {
-        console.warn('Failed to read saved OpenAI settings', error)
+    let pendingInitialWorkoutId = ''
+    if (restoredWorkout) {
+      const key = buildSummaryKey()
+      setSummaryEntries(restoredWorkout.entries, key)
+      lastFinalizedPhaseIndex = restoredWorkout.lastFinalizedPhaseIndex ?? -1
+      refreshSummaryTime()
+      if ((initialWodId && stagedWorkout(initialWodId,userId)?.source !== lastAppliedSource) ||
+        (initialWorkoutId && initialWorkoutId !== selectedWorkoutId) ||
+        (initialPlannedId && initialPlannedId !== selectedPlannedWorkoutId)) {
+        pushToast('Returned to your active workout. Stop it before loading another.', 'info')
       }
-      // initialize timer toggles from settings (already set in declarations)
-      audioEnabled = audioSupported && $settings.timer.audioEnabled
-      notificationsEnabled = $settings.timer.notificationsEnabled
-      ttsEnabled = $settings.timer.ttsEnabled
-      enableMetronome = $settings.timer.enableMetronome
+      if (restoredWorkout.clock.resumeAt && restoredWorkout.clock.resumeAt > Date.now()) {
+        beginSkipDelay((restoredWorkout.clock.resumeAt - Date.now()) / 1000)
+      }
+      initWorker()
+      timerWorker.postMessage({ type: 'restore', payload: { timeline: structuredClone(timeline), snapshot: restoredWorkout.clock } })
+    } else {
+      if (initialWodId) {
+        const staged = stagedWorkout(initialWodId,userId)
+        const source = staged?.source
+        const parsed = source && tryParsePlan(source)
+        if (parsed?.plan && !parsed.error) {
+          loadWorkout({ id: null, name: parsed.plan.title, source })
+          selectedPlannedWorkoutId = staged.plannedId ?? null
+        } else {
+          timerError = 'This draft is unavailable in this tab. Open it again from WOD.'
+          plan = { rounds: [] }
+        }
+      } else {
+        if (initialWorkoutId || initialPlannedId) {
+          plan = { rounds: [] }
+          timerStatusMessage = 'Loading workout…'
+        }
+        loadingSelection = !!(initialWorkoutId || initialPlannedId)
+        if (initialPlannedId) {
+          void loadPlannedWorkout(initialPlannedId).finally(() => { loadingSelection = false })
+        } else {
+          pendingInitialWorkoutId = initialWorkoutId
+        }
+      }
     }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('pagehide', persistSession)
+    window.addEventListener('pageshow', handleVisibilityChange)
+    wakeLockListenerAttached = true
     savedWorkouts = loadSavedWorkoutsFromStorage()
+    legacyWorkouts = loadSavedWorkoutsFromStorage(LEGACY_KEY)
     loadSavedWorkoutsFromApi().then((remote) => {
-      if (remote?.length) {
+      if (remote) {
         savedWorkouts = mergeWorkouts(savedWorkouts, remote)
         persistSavedWorkouts(savedWorkouts)
+      }
+      // A linked workout may have changed on a different device. Read the
+      // confirmed version first, with the local cache as an offline fallback.
+      if (pendingInitialWorkoutId) {
+        const match = findWorkoutById(pendingInitialWorkoutId)
+        if (match) {
+          loadWorkout(match)
+        } else {
+          timerStatusMessage = 'Workout unavailable'
+          timerError = 'Could not load this workout. Open the library or choose another workout.'
+        }
+        loadingSelection = false
       }
     })
     if (!audioSupported) {
@@ -2432,13 +2331,8 @@ Rules:
         window.matchMedia('(display-mode: standalone)').matches) ||
       Boolean(window?.navigator?.standalone)
 
-    if (isStandalone && canRequestWakeLock) {
-      acquireWakeLock()
-      if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', handleVisibilityChange)
-        wakeLockListenerAttached = true
-      }
-    }
+    wakeLockEnabled = Boolean(isStandalone && canRequestWakeLock)
+    if (wakeLockEnabled) void acquireWakeLock()
     const doc = typeof document !== 'undefined' ? document : null
     if (doc) {
       const support =
@@ -2454,42 +2348,108 @@ Rules:
     }
   })
 
-
-  $: if (storageReady && typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem('gs_ai_timer_openai_voice', openAiVoice)
-      window.localStorage.setItem('gs_ai_timer_metronome_enabled', enableMetronome ? 'true' : 'false')
-      setTimerSettings({
-        audioEnabled,
-        notificationsEnabled,
-        enableMetronome,
-        ttsEnabled,
-        openAiVoice
-      })
-    } catch (error) {
-      console.warn('Failed to persist OpenAI settings', error)
+  $effect(() => {
+    emitState()
+  })
+  let previewTotals = $derived(previewResult.plan ? computePlanTotals(previewResult.plan) : null)
+  let planTotals = $derived(computePlanTotals(plan))
+  // The global navigation can also open a summary, even while the clock runs.
+  $effect(() => {
+    if ($summaryModalOpen) untrack(refreshSummaryTime)
+  })
+  $effect(() => {
+    const nextEntries = buildSummaryEntries()
+    const nextKey = buildSummaryKey()
+    if (summaryPlanKeyValue !== nextKey || summaryNeedsFullRebuild) {
+      if (!latestClock) {
+        finishedClock = null
+        sessionStartMs = null
+      }
+      untrack(refreshSummaryTime)
     }
-  }
-
-  $: updateTtsStatus()
-  $: shareMagicString = (() => {
-    if (!editorSource) return ''
-    try {
-      const compressed = compressToEncodedURIComponent(editorSource)
-      return compressed ? `gswt:${compressed}` : ''
-    } catch (error) {
-      console.warn('Failed to compress magic string', error)
-      return ''
+    summaryPlanKeyValue = nextKey
+    if (summaryNeedsFullRebuild) {
+      setSummaryEntries(nextEntries, nextKey)
+      summaryNeedsFullRebuild = false
+    } else {
+      seedSummaryEntries(nextEntries, nextKey)
     }
-  })()
+  })
+  $effect(() => {
+    if (!isTimerRunning && !isTimerPaused) {
+      totalDurationMs = timelineDuration * 1000
+      if (timerStatusMessage !== 'Workout complete') {
+        elapsedMs = 0
+        phaseRemainingMs = 0
+        activePhaseIndex = -1
+        activePhase = null
+      }
+    }
+  })
+  $effect(() => {
+    if (!enableMetronome) {
+      stopMetronomePlayback()
+    } else if (enableMetronome && isTimerRunning && !skipDelayActive && activePhase?.type === 'work') {
+      startMetronomeForPhase(activePhase, phaseRemainingMs / 1000)
+    }
+  })
+  $effect(() => {
+    if (!isTimerRunning && !isTimerPaused) {
+      announcementState = {
+        phaseIndex: -1,
+        lastTriggerMs: -1,
+        spokenIds: new Set()
+      }
+      ttsPrefetchAllDone = false
+    }
+  })
+  let phaseRemainingSeconds = $derived(Math.max(Math.ceil(phaseRemainingMs / 1000), 0))
+  let totalRemainingMs = $derived(Math.max(totalDurationMs - elapsedMs, 0))
+  let totalRemainingSeconds = $derived(Math.max(Math.ceil(totalRemainingMs / 1000), 0))
+  let phaseProgress =
+    $derived(activePhase && activePhase.durationSeconds
+      ? Math.min(
+          (activePhase.durationSeconds * 1000 - phaseRemainingMs) /
+            (activePhase.durationSeconds * 1000),
+          1
+        )
+      : 0)
+  let overallProgress =
+    $derived(totalDurationMs > 0 ? Math.min(elapsedMs / totalDurationMs, 1) : 0)
+  let phaseProgressPercent = $derived(Math.round(phaseProgress * 100))
+  let overallProgressPercent = $derived(Math.round(overallProgress * 100))
+  let phasePositionLabel =
+    $derived(activePhaseIndex >= 0 ? `Phase ${activePhaseIndex + 1} / ${timeline.length}` : 'No phase active')
+  let nextPhase =
+    $derived(activePhaseIndex >= 0 && activePhaseIndex + 1 < timeline.length
+      ? timeline[activePhaseIndex + 1]
+      : null)
+  let canStartTimer = $derived(!parseError && timeline.length > 0 && !isTimerRunning && !isTimerPaused)
+  let canSkipPhase =
+    $derived((isTimerRunning || isTimerPaused) &&
+    activePhaseIndex >= 0 &&
+    activePhaseIndex < timeline.length - 1 &&
+    !skipDelayActive)
+  $effect(() => {
+    if (storageReady && typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('gs_ai_timer_openai_voice', openAiVoice)
+        window.localStorage.setItem('gs_ai_timer_metronome_enabled', enableMetronome ? 'true' : 'false')
+      } catch (error) {
+        console.warn('Failed to persist OpenAI settings', error)
+      }
+    }
+  })
+  $effect(() => {
+    updateTtsStatus()
+  })
 
 </script>
 
-<main class="page" class:compact-page={compact} class:mobile-workout-page={mobileWorkout}>
+<main class={['page', { 'compact-page': compact, 'mobile-workout-page': mobileWorkout }]}>
   {#if !compact && !hideHeader && !mobileWorkout}
     <header class="page__header">
       <div>
-        <p class="page__eyebrow">Workout plan</p>
         <h1>{plan.title}</h1>
         <p class="page__subtitle">
           {plan.rounds.length} rounds · {formatDuration(planTotals.total)} total
@@ -2502,13 +2462,10 @@ Rules:
     </header>
   {/if}
 
-  <div class="layout" class:side-slot-layout={showInlineSlot}>
+  <div class={['layout', { 'side-slot-layout': showInlineSlot }]}>
     <section
-      class="timer-panel"
+      class={['timer-panel', { 'timer-panel--fullscreen': isFullscreen, 'timer-panel--overlay': fullscreenOverlayActive, 'mobile-workout': mobileWorkout }]}
       bind:this={timerPanelEl}
-      class:timer-panel--fullscreen={isFullscreen}
-      class:timer-panel--overlay={fullscreenOverlayActive}
-      class:mobile-workout={mobileWorkout}
     >
       <div class="timer-panel__status">
         <div class="timer-panel__status-group">
@@ -2522,16 +2479,21 @@ Rules:
           </span>
         </div>
         <div class="status-actions">
+          {#if !isTimerRunning && !isTimerPaused && !isFullscreen && groups.length && timerStatusMessage !== 'Workout complete'}
+            <button type="button" class="ghost small" aria-haspopup="dialog" onclick={() => loadsOpen = true}>My loads</button>
+          {/if}
+          <button class="ghost small" type="button" onclick={() => workoutOverviewOpen = true}
+            aria-haspopup="dialog">Workout</button>
           {#if timerStatusMessage === 'Workout complete'}
-            <button class="primary small" type="button" on:click={openSummary}>Log results</button>
+            <button class="primary small" type="button" onclick={openSummary}>Log results</button>
           {:else if !isFullscreen}
-            <button class="ghost small" type="button" on:click={openSummary}>Summary</button>
+            <button class="ghost small" type="button" onclick={openSummary}>Summary</button>
           {/if}
           {#if isFullscreenSupported}
             <button
               type="button"
               class="timer-panel__fullscreen-button"
-              on:click={toggleFullscreen}
+              onclick={toggleFullscreen}
               aria-pressed={isFullscreen}
               aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             >
@@ -2556,17 +2518,7 @@ Rules:
 
         {#if fullscreenOverlayActive}
           <div class="timer-panel__right-stack">
-            <slot
-              name="hud-right"
-              {activePhase}
-              {nextPhase}
-              {phaseRemainingSeconds}
-              {totalRemainingSeconds}
-              {phaseProgressPercent}
-              {overallProgressPercent}
-              isRunning={isTimerRunning}
-              isPaused={isTimerPaused}
-            />
+            {@render hudRight?.({ activePhase, nextPhase, phaseRemainingSeconds, totalRemainingSeconds, phaseProgressPercent, overallProgressPercent, isRunning: isTimerRunning, isPaused: isTimerPaused, })}
 
             {#if !hideControlBar}
               <ControlBar
@@ -2574,27 +2526,35 @@ Rules:
                 isPaused={isTimerPaused}
                 canStart={canStartTimer}
                 canSkip={canSkipPhase}
-                on:start={startTimer}
-                on:pause={pauseTimer}
-                on:resume={resumeTimer}
-                on:stop={openStopConfirm}
-                on:skip={skipPhase}
+                onStart={startTimer}
+                onPause={pauseTimer}
+                onResume={resumeTimer}
+                onStop={openStopConfirm}
+                onSkip={skipPhase}
               />
             {/if}
           </div>
         {/if}
       </div>
 
+      {#if loadsOpen}
+        <WorkoutLoads {groups} {plan} onClose={() => loadsOpen = false} onApply={(changes) => {
+          if (!applyPlanUpdate(raw => setLoads(raw, changes))) throw new Error('Review your YAML and try again.')
+          loadsOpen = false
+          pushToast('Loads set for this session.', 'success')
+        }} />
+      {/if}
       {#if timerError}
         <p class="timer-panel__error">{timerError}</p>
       {/if}
 
-      <div class="timer-inline" class:timer-inline--with-slot={showInlineSlot}>
+      <div class={['timer-inline', { 'timer-inline--with-slot': showInlineSlot }]}>
         <div class="timer-card">
           <div class="timer-and-slot">
   <TimerDisplay
     {activePhase}
     {phaseRemainingSeconds}
+    {phaseRemainingMs}
     {phaseProgressPercent}
     nextPhase={activePhaseIndex < 0 && timerStatusMessage !== 'Workout complete' ? timeline[0] : nextPhase}
     totalRemainingSeconds={totalRemainingSeconds}
@@ -2603,18 +2563,18 @@ Rules:
     isPaused={isTimerPaused}
     showInlineSlot={showInlineSlot}
     {mobileWorkout}
-    on:toggleTimer={handleTimerTap}
+    onToggleTimer={handleTimerTap}
   >
-    <svelte:fragment slot="stats">
-      <slot name="hud-right" />
-    </svelte:fragment>
-    <svelte:fragment slot="inline">
+    {#snippet stats()}
+      {@render hudRight?.()}
+    {/snippet}
+    {#snippet inline()}
       {#if showInlineSlot}
         <div class="inline-content">
-          <slot name="inline" />
+          {@render inlineContent?.()}
         </div>
       {/if}
-    </svelte:fragment>
+    {/snippet}
   </TimerDisplay>
           </div>
 
@@ -2625,11 +2585,11 @@ Rules:
               isPaused={isTimerPaused}
               canStart={canStartTimer}
               canSkip={canSkipPhase}
-              on:start={startTimer}
-              on:pause={pauseTimer}
-              on:resume={resumeTimer}
-              on:stop={openStopConfirm}
-              on:skip={skipPhase}
+              onStart={startTimer}
+              onPause={pauseTimer}
+              onResume={resumeTimer}
+              onStop={openStopConfirm}
+              onSkip={skipPhase}
             />
           {/if}
         </div>
@@ -2641,20 +2601,26 @@ Rules:
           <PhaseQueue phases={timeline} activeIndex={activePhaseIndex} />
         </details>
       {/if}
+      {#if workoutOverviewOpen}
+        <WorkoutOverview {timeline} title={getSummaryTitle()} activeIndex={activePhaseIndex}
+          completed={timerStatusMessage === 'Workout complete'} running={isTimerRunning}
+          paused={isTimerPaused} remainingSeconds={totalRemainingSeconds}
+          onClose={() => workoutOverviewOpen = false} />
+      {/if}
       {#if stopConfirmOpen}
         <div
           class="modal-backdrop"
           role="button"
           tabindex="0"
           aria-label="Close modal"
-          on:click={closeStopConfirm}
-          on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeStopConfirm()}
+          onclick={closeStopConfirm}
+          onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeStopConfirm()}
         ></div>
-        <div class="confirm-modal" use:modal={{ onClose: closeStopConfirm }}>
+        <div class="confirm-modal" role="dialog" aria-modal="true" aria-label="Stop workout" {@attach modal(() => ({ onClose: closeStopConfirm }))}>
           <p>Stop the current workout?</p>
           <div class="confirm-actions">
-            <button class="ghost" type="button" on:click={closeStopConfirm}>Cancel</button>
-            <button class="danger" type="button" on:click={confirmStopConfirm}>Stop</button>
+            <button class="ghost" type="button" onclick={closeStopConfirm}>Cancel</button>
+            <button class="danger" type="button" onclick={confirmStopConfirm}>Stop</button>
           </div>
         </div>
       {/if}
@@ -2663,6 +2629,10 @@ Rules:
     {#if !compact}
     <details class="workout-editor" bind:open={editorOpen}>
       <summary><span>{editorOpen ? 'Close workout editor' : 'Edit workout'}</span><span class="editor-hint">Library, plan & settings</span></summary>
+    {#if isTimerRunning || isTimerPaused}
+      <p class="editor-session-note">Stop the workout to edit its plan. You can browse every phase with the Workout button above.</p>
+    {/if}
+    <fieldset class="planner-controls" disabled={loadingSelection || isTimerRunning || isTimerPaused}>
     <section class="planner-panel">
       <section class="saved-workouts">
         <div class="saved-workouts__header">
@@ -2677,11 +2647,19 @@ Rules:
             </p>
           </div>
           {#if libraryWorkouts.length}
-            <button class="ghost saved-workouts__library-button" type="button" on:click={openLibraryModal}>
+            <button class="ghost saved-workouts__library-button" type="button" onclick={openLibraryModal}>
               Load from library
             </button>
           {/if}
         </div>
+        {#if olderCopies.length}
+          <div class="legacy">
+            <span>Older workouts on this device have no account. Load a copy to save it to this account.</span>
+            <button type="button" class="text-button" onclick={() => {showLegacy = true; libraryModalOpen = true}}>
+              Browse older workouts
+            </button>
+          </div>
+        {/if}
         {#if savedWorkouts.length === 0}
           <p class="saved-workouts__empty">
             Saved workouts will appear here for quick re-use.
@@ -2689,26 +2667,25 @@ Rules:
         {:else}
           <ul class="saved-workouts__list">
             {#each savedWorkouts as workout (workout.id)}
-              <li class:saved-workouts__item--active={workout.id === selectedWorkoutId}>
+              <li class={{ 'saved-workouts__item--active': workout.id === selectedWorkoutId }}>
                 <div class="saved-workouts__info">
                   <strong>{workout.name}</strong>
-                  <span>Updated {formatUpdatedAt(workout.updatedAt)}</span>
+                  <span>{workout.pending ? 'Device only' : workout.isTemplate ? 'Template' : 'Updated'} · {formatUpdatedAt(workout.updatedAt)}</span>
                 </div>
                 <div class="saved-workouts__actions">
                   <button
                     type="button"
                     class="text-button"
-                    on:click={() => loadWorkout(workout)}
+                    onclick={() => loadWorkout(workout)}
                   >
                     Load
                   </button>
-                  <button
-                    type="button"
-                    class="text-button text-button--danger"
-                    on:click={() => requestDeleteWorkout(workout.id)}
-                  >
-                    Delete
-                  </button>
+                  {#if !workout.isTemplate}
+                    <button type="button" class="text-button text-button--danger" disabled={savingWorkout}
+                      onclick={() => requestDeleteWorkout(workout.id)}>
+                      Delete
+                    </button>
+                  {/if}
                 </div>
               </li>
             {/each}
@@ -2721,17 +2698,19 @@ Rules:
           role="button"
           tabindex="0"
           aria-label="Close modal"
-          on:click={closeSavedDeleteConfirm}
-          on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeSavedDeleteConfirm()}
+          onclick={closeSavedDeleteConfirm}
+          onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && closeSavedDeleteConfirm()}
         ></div>
-        <div class="confirm-modal" use:modal={{ onClose: closeSavedDeleteConfirm }}>
-          <p>Delete this saved workout?</p>
+        <div class="confirm-modal" role="dialog" aria-modal="true" aria-label="Delete saved workout" {@attach modal(() => ({ onClose: closeSavedDeleteConfirm }))}>
+          <p>{findWorkoutById(confirmSavedDeleteId)?.pending
+            ? 'Remove this unsynced edit from the device?'
+            : 'Delete this saved workout from your account and this device?'}</p>
           {#if savedDeleteError}<p class="error small">{savedDeleteError}</p>{/if}
           <div class="confirm-actions">
             <button
               class="ghost"
               type="button"
-              on:click={closeSavedDeleteConfirm}
+              onclick={closeSavedDeleteConfirm}
             >
               Cancel
             </button>
@@ -2739,7 +2718,7 @@ Rules:
               class="danger"
               type="button"
               disabled={savedDeleteStatus === 'Deleting…'}
-              on:click={() => confirmSavedDeleteId && deleteWorkout(confirmSavedDeleteId)}
+              onclick={() => confirmSavedDeleteId && deleteWorkout(confirmSavedDeleteId)}
             >
               {savedDeleteStatus || 'Delete'}
             </button>
@@ -2753,10 +2732,10 @@ Rules:
           Press generate to replace the YAML configuration below.
         </p>
         <div class="ai-panel__controls">
-          <button class="ghost" type="button" on:click={openSettings}>Settings</button>
+          <button class="ghost" type="button" onclick={openSettings}>Settings</button>
           <label>
             <span>TTS Voice</span>
-            <select bind:value={openAiVoice} on:change={handleOpenAiVoiceChange}>
+            <select bind:value={openAiVoice} onchange={handleOpenAiVoiceChange}>
               {#each openAiVoiceOptions as voice}
                 <option value={voice}>{voice}</option>
               {/each}
@@ -2774,7 +2753,7 @@ Rules:
           <button
             class="primary"
             type="button"
-            on:click={generateWorkoutFromAi}
+            onclick={generateWorkoutFromAi}
             disabled={isGenerating || !aiPrompt.trim() || !openAiKey.trim()}
           >
             {#if isGenerating}
@@ -2801,7 +2780,7 @@ Rules:
           <button
             class="secondary"
             type="button"
-            on:click={modifyWorkoutWithAi}
+            onclick={modifyWorkoutWithAi}
             disabled={isAiEditing || !aiEditInstructions.trim() || !openAiKey.trim()}
           >
             {#if isAiEditing}
@@ -2826,7 +2805,7 @@ Rules:
             <button
               class="text-button text-button--info"
               type="button"
-              on:click={() => (showYamlHelp = true)}
+              onclick={() => (showYamlHelp = true)}
             >
               Syntax help
             </button>
@@ -2843,15 +2822,15 @@ Rules:
             <button
               class="primary"
               type="button"
-              on:click={handleSaveWorkout}
-              disabled={!!parseError}
+              onclick={handleSaveWorkout}
+              disabled={!!parseError || savingWorkout}
             >
-              Save workout
+              {savingWorkout ? 'Saving…' : 'Save workout'}
             </button>
             <button
               class="accent"
               type="button"
-              on:click={applyEditorChanges}
+              onclick={applyEditorChanges}
               disabled={!!parseError || !hasPendingChanges}
             >
               Apply changes
@@ -2859,7 +2838,7 @@ Rules:
             <button
               class="secondary"
               type="button"
-              on:click={revertEditorChanges}
+              onclick={revertEditorChanges}
               disabled={!hasPendingChanges}
             >
               Revert edits
@@ -2867,17 +2846,17 @@ Rules:
             <button
               class="ghost"
               type="button"
-              on:click={resetEditorToDefault}
+              onclick={resetEditorToDefault}
               disabled={isUsingDefaultSource}
             >
               Reset to default
             </button>
           </div>
           <div class="config-editor__buttons config-editor__buttons--secondary">
-            <button class="secondary" type="button" on:click={triggerImport}>
+            <button class="secondary" type="button" onclick={triggerImport}>
               Import YAML
             </button>
-            <button class="ghost" type="button" on:click={exportWorkout}>
+            <button class="ghost" type="button" onclick={exportWorkout}>
               Export YAML
             </button>
             <input
@@ -2885,13 +2864,13 @@ Rules:
               bind:this={fileInputEl}
               type="file"
               accept=".yaml,.yml,text/yaml,text/plain"
-              on:change={handleImportChange}
+              onchange={handleImportChange}
             />
           </div>
         </div>
         <div class="config-editor__body">
           <textarea
-            class:has-error={!!parseError}
+            class={{ 'has-error': !!parseError }}
             bind:value={editorSource}
             rows="18"
             spellcheck="false"
@@ -2934,7 +2913,7 @@ Rules:
               <button
                 class="secondary"
                 type="button"
-                on:click={handleCopyMagicString}
+                onclick={handleCopyMagicString}
                 disabled={!shareMagicString}
               >
                 Copy
@@ -2950,7 +2929,7 @@ Rules:
                 bind:value={shareImportValue}
                 placeholder="Paste magic string (gswt:...)"
               />
-              <button class="accent" type="button" on:click={handleImportMagicString}>
+              <button class="accent" type="button" onclick={handleImportMagicString}>
                 Import
               </button>
             </div>
@@ -2982,16 +2961,16 @@ Rules:
       <section class="rounds">
         <div class="rounds__header">
           <h2>Rounds &amp; sets</h2>
-          <button class="ghost rounds__header-button" type="button" on:click={openPlanEditor}>
+          <button class="ghost rounds__header-button" type="button" onclick={openPlanEditor}>
             Edit session info
           </button>
         </div>
         <div class="rounds__list">
           {#each plan.rounds as round, roundIndex}
             {#key round.id}
-              {@const roundTotals = getRoundTotals(round, roundIndex, roundTotalsMap)}
-              {@const hasNextRound = roundIndex < plan.rounds.length - 1}
-              {@const roundTransitionAfterSeconds = resolveRoundTransitionAfterSeconds(round)}
+              {const roundTotals = $derived(getRoundTotals(round, roundIndex, roundTotalsMap))}
+              {const hasNextRound = $derived(roundIndex < plan.rounds.length - 1)}
+              {const roundTransitionAfterSeconds = $derived(resolveRoundTransitionAfterSeconds(round))}
               <article class="round">
                 <header class="round__header">
                   <div>
@@ -3020,7 +2999,7 @@ Rules:
                     <button
                       type="button"
                       class="text-button"
-                      on:click={() => openRoundEditor(round, roundIndex)}
+                      onclick={() => openRoundEditor(round, roundIndex)}
                     >
                       Edit round
                     </button>
@@ -3028,8 +3007,7 @@ Rules:
                 </header>
 
                 <div
-                  class="round-timeline"
-                  class:round-timeline--single={round.repetitions <= 1}
+                  class={['round-timeline', { 'round-timeline--single': round.repetitions <= 1 }]}
                 >
                   {#if round.repetitions > 1}
                     <div class="round-timeline__repeat-label">
@@ -3040,14 +3018,14 @@ Rules:
                     <ul class="set-list">
                       {#each round.sets as set, setIndex (set.id)}
                         {#key `${set.id}-${setIndex}`}
-                          {@const segments = buildSetSegments(
+                          {const segments = $derived(buildSetSegments(
                             set,
                             round.sets[setIndex + 1]?.label,
                             round.repetitions,
                             round.restAfterSeconds,
                             roundIndex < plan.rounds.length - 1
-                          )}
-                          {@const hasSetBadge = segments.setRepetitions > 1 && (segments.work || segments.rest)}
+                          ))}
+                          {const hasSetBadge = $derived(segments.setRepetitions > 1 && (segments.work || segments.rest))}
                           <li class="set">
                             <div class="set__header">
                               <div>
@@ -3074,15 +3052,14 @@ Rules:
                                 <button
                                   type="button"
                                   class="text-button set__edit-button"
-                                  on:click={() => openSetEditor(roundIndex, setIndex)}
+                                  onclick={() => openSetEditor(roundIndex, setIndex)}
                                 >
                                   Edit set
                                 </button>
                               </div>
                             </div>
                             <div
-                              class="set-timeline"
-                              class:set-timeline--compact={!hasSetBadge}
+                              class={['set-timeline', { 'set-timeline--compact': !hasSetBadge }]}
                               aria-label={`Timeline for ${set.label}`}
                             >
                               {#if hasSetBadge}
@@ -3145,6 +3122,7 @@ Rules:
         </div>
       </section>
     </section>
+    </fieldset>
     </details>
     {/if}
   </div>
@@ -3152,67 +3130,70 @@ Rules:
 </main>
 
 {#if planEditorOpen}
-  {#await import('$lib/timer/components/PlanEditorModal.svelte') then module}
-    <svelte:component this={module.default}
+  {#await import('$lib/timer/components/PlanEditorModal.svelte') then { default: PlanEditorModal }}
+    <PlanEditorModal
   open={planEditorOpen}
   title={plan.title}
   description={plan.description}
   preStartSeconds={plan.preStartSeconds}
   preStartLabel={plan.preStartLabel}
-  on:close={closePlanEditor}
-  on:save={handlePlanSave}
+  onClose={closePlanEditor}
+  onSave={handlePlanSave}
 />
   {/await}
 {/if}
 
 {#if roundEditorOpen}
-  {#await import('$lib/timer/components/RoundEditorModal.svelte') then module}
-    <svelte:component this={module.default}
+  {#await import('$lib/timer/components/RoundEditorModal.svelte') then { default: RoundEditorModal }}
+    <RoundEditorModal
   open={roundEditorOpen}
   round={roundEditorData}
   roundIndex={roundEditorIndex ?? 0}
-  on:close={closeRoundEditor}
-  on:save={handleRoundSave}
+  onClose={closeRoundEditor}
+  onSave={handleRoundSave}
 />
   {/await}
 {/if}
 
 {#if setEditorOpen}
-  {#await import('$lib/timer/components/SetEditorModal.svelte') then module}
-    <svelte:component this={module.default}
+  {#await import('$lib/timer/components/SetEditorModal.svelte') then { default: SetEditorModal }}
+    <SetEditorModal
   open={setEditorOpen}
   roundIndex={setEditorRoundIndex ?? 0}
   setIndex={setEditorSetIndex ?? 0}
   set={setEditorData}
-  on:close={closeSetEditor}
-  on:save={handleSetSave}
+  onClose={closeSetEditor}
+  onSave={handleSetSave}
 />
   {/await}
 {/if}
 
 <LibraryModal
   open={libraryModalOpen}
-  workouts={libraryWorkouts}
-  on:close={() => (libraryModalOpen = false)}
-  on:select={handleLibraryTemplateSelect}
+  workouts={showLegacy ? olderCopies : libraryWorkouts}
+  selectLabel={showLegacy ? 'Load a copy' : 'Load template'}
+  onClose={() => (libraryModalOpen = false)}
+  onSelect={handleLibraryTemplateSelect}
 />
 
 {#if showYamlHelp}
-  {#await import('$lib/timer/components/YamlHelpModal.svelte') then module}
-    <svelte:component this={module.default} open={showYamlHelp} on:close={() => (showYamlHelp = false)} />
+  {#await import('$lib/timer/components/YamlHelpModal.svelte') then { default: YamlHelpModal }}
+    <YamlHelpModal open={showYamlHelp} onClose={() => (showYamlHelp = false)} />
   {/await}
 {/if}
 
 <style>
+  .planner-controls { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .editor-session-note { color: var(--color-text-secondary); font-size: 0.9rem; }
   .page {
     width: 100%;
     min-width: 0;
-    max-width: 960px;
+    max-width: 1080px;
     margin: 0 auto;
-    padding: 1rem 0 2rem;
+    padding: .25rem 0 1.5rem;
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: 1rem;
   }
   .page.compact-page {
     max-width: none;
@@ -3226,14 +3207,6 @@ Rules:
     justify-content: space-between;
     gap: 1.5rem;
     flex-wrap: wrap;
-  }
-
-  .page__eyebrow {
-    margin: 0 0 0.25rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-size: 0.75rem;
-    color: var(--color-text-muted);
   }
 
   .page__header h1 {
@@ -3259,8 +3232,8 @@ Rules:
   button.primary {
     background: var(--color-accent);
     border: 1px solid var(--color-accent);
-    border-radius: 14px;
-    color: var(--color-surface-deeper);
+    border-radius: var(--radius-card);
+    color: var(--color-on-accent);
     font-weight: 600;
     padding: 0.7rem 1.4rem;
     cursor: pointer;
@@ -3279,7 +3252,7 @@ Rules:
 
   .overview {
     background: var(--color-surface-2);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 1.75rem;
     border: 1px solid var(--color-border);
   }
@@ -3298,7 +3271,7 @@ Rules:
 
   .overview__item {
     background: var(--color-surface-1);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 1.25rem;
     border: 1px solid var(--color-border);
     display: flex;
@@ -3337,7 +3310,7 @@ Rules:
  .round {
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 1.5rem;
     display: flex;
     flex-direction: column;
@@ -3405,7 +3378,7 @@ Rules:
     grid-template-columns: auto 1fr;
     align-items: stretch;
     gap: 1rem;
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 0.75rem 1rem 1rem;
     background: color-mix(in srgb, var(--color-surface-deeper) 88%, transparent);
     border: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
@@ -3428,7 +3401,7 @@ Rules:
     padding: 0.45rem 0.85rem;
     background: color-mix(in srgb, var(--color-accent) 18%, transparent);
     border: 1px dashed color-mix(in srgb, var(--color-accent) 45%, transparent);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     font-weight: 700;
     font-size: 0.85rem;
     color: var(--color-roundrepeat-text);
@@ -3447,7 +3420,7 @@ Rules:
     align-items: center;
     gap: 0.6rem;
     padding: 0.75rem 0.85rem;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--color-accent) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
     font-size: 0.9rem;
@@ -3482,7 +3455,7 @@ Rules:
     flex-direction: column;
     gap: 0.85rem;
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     padding: 1.1rem 1.25rem;
     background: var(--color-surface-1);
     transition: border-color 180ms ease, background-color 180ms ease;
@@ -3554,7 +3527,7 @@ Rules:
     padding: 0.28rem 0.75rem;
     background: color-mix(in srgb, var(--color-border) 20%, transparent);
     border: 1px dashed color-mix(in srgb, var(--color-border) 45%, transparent);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     font-weight: 700;
     font-size: 0.82rem;
     color: var(--color-text-primary);
@@ -3610,7 +3583,7 @@ Rules:
     align-items: center;
     gap: 0.75rem;
     padding: 0.65rem 0.85rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     color: var(--color-segment-text);
     border: 1px solid transparent;
     font-size: 0.85rem;
@@ -3734,7 +3707,7 @@ Rules:
 
   .config-editor {
     background: var(--color-surface-2);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 1.75rem;
     border: 1px solid var(--color-border);
     display: flex;
@@ -3772,7 +3745,7 @@ Rules:
   }
 
   .config-editor__label input {
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -3824,7 +3797,7 @@ Rules:
   .config-editor textarea {
     width: 100%;
     min-height: 260px;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -3850,7 +3823,7 @@ Rules:
     margin-top: 0.25rem;
     background: var(--color-surface-1);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 1.2rem 1.4rem;
     display: flex;
     flex-direction: column;
@@ -3882,7 +3855,7 @@ Rules:
   .magic-share__input {
     flex: 1 1 260px;
     min-width: 0;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-deep);
     color: var(--color-text-primary);
@@ -3994,7 +3967,7 @@ Rules:
   .layout {
     display: flex;
     flex-direction: column;
-    gap: 2rem;
+    gap: 1rem;
   }
   .timer-inline {
     display: grid;
@@ -4011,11 +3984,16 @@ Rules:
   .timer-panel {
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
-    background: color-mix(in srgb, var(--color-surface-deep) 88%, transparent);
-    border-radius: 24px;
-    border: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
-    padding: clamp(1.25rem, 3vw, 1.75rem);
+    gap: .85rem;
+    background: var(--color-surface-1);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--color-border);
+    padding: 1.15rem;
+  }
+
+  .status-actions button {
+    border-radius: var(--radius-control);
+    min-height: var(--control-height);
   }
 
   .timer-panel__status {
@@ -4042,17 +4020,19 @@ Rules:
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 999px;
-    padding: 0.4rem 0.95rem;
-    font-size: 0.8rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    background: color-mix(in srgb, var(--color-accent) 22%, transparent);
-    color: var(--color-status-pill-text);
-    border: 1px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
+    gap: .5rem;
+    font-size: .9rem;
+    font-weight: 650;
+    color: var(--accent-ink);
     white-space: nowrap;
-    transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+  }
+
+  .timer-panel__status-pill::before {
+    content: '';
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: currentColor;
   }
 
   .timer-panel__phase {
@@ -4072,7 +4052,7 @@ Rules:
     align-items: center;
     justify-content: center;
     padding: 0.45rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -4488,7 +4468,7 @@ Rules:
   .ai-panel {
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 1.75rem;
     display: flex;
     flex-direction: column;
@@ -4521,7 +4501,7 @@ Rules:
   }
 
   .ai-panel__controls select {
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-soft);
@@ -4531,7 +4511,7 @@ Rules:
 
   .ai-panel__description textarea {
     width: 100%;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-soft);
@@ -4565,7 +4545,7 @@ Rules:
 
   .saved-workouts {
     background: var(--color-surface-2);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     padding: 1.75rem;
     border: 1px solid var(--color-border);
     display: flex;
@@ -4573,6 +4553,8 @@ Rules:
     gap: 1.25rem;
   }
 
+  .legacy { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; justify-content: space-between;
+    font-size: .85rem; color: var(--color-text-secondary); }
   .saved-workouts__header {
     display: flex;
     justify-content: space-between;
@@ -4624,7 +4606,7 @@ Rules:
     gap: 1rem;
     flex-wrap: wrap;
     padding: 1rem 1.25rem;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
   }
@@ -4684,7 +4666,7 @@ Rules:
     background: var(--color-surface-1);
     color: var(--color-text-primary);
     border: 1px solid var(--color-border);
-    border-radius: 14px;
+    border-radius: var(--radius-card);
     font-weight: 600;
     padding: 0.7rem 1.5rem;
     cursor: pointer;
@@ -4717,7 +4699,7 @@ Rules:
     z-index: 31;
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 1rem;
     min-width: 260px;
     box-shadow: 0 16px 60px rgba(0, 0, 0, 0.4);
@@ -4754,7 +4736,7 @@ Rules:
       align-items: flex-start;
     }
   }
-  .workout-editor { min-width: 0; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface-1); }
+  .workout-editor { min-width: 0; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface-1); }
   .workout-editor > summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 1rem; min-height: 56px; cursor: pointer; font-weight: 600; }
   .workout-editor > summary::after { content: '+'; font-size: 1.35rem; }
   .workout-editor[open] > summary::after { content: '−'; }
@@ -4766,7 +4748,7 @@ Rules:
   .timeline-details > summary { min-height: 44px; padding: 0.6rem 0; cursor: pointer; color: var(--color-text-muted); }
   @media (max-width: 640px) {
     .page:not(.mobile-workout-page):not(.compact-page) { padding: 0.25rem 0 1rem; gap: 0.75rem; }
-    .page:not(.mobile-workout-page):not(.compact-page) .timer-panel { padding: 0.75rem; gap: 0.75rem; border-radius: 16px; }
+    .page:not(.mobile-workout-page):not(.compact-page) .timer-panel { padding: 0.75rem; gap: 0.75rem; border-radius: var(--radius-card); }
     .page:not(.mobile-workout-page):not(.compact-page) .timer-panel__phase { display: none; }
     .page:not(.mobile-workout-page):not(.compact-page) .status-actions .ghost { padding: 0.45rem 0.65rem; }
     .page:not(.mobile-workout-page):not(.compact-page) .timer-panel__status { gap: 0.5rem; }

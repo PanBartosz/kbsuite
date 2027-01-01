@@ -1,9 +1,9 @@
 <script lang="ts">
- import '../app.css';
- 	import favicon from '$lib/assets/favicon.svg';
+	import '../app.css';
 	import SettingsModal from '$lib/components/SettingsModal.svelte';
 	import ToastStack from '$lib/components/ToastStack.svelte';
 	import { openSettingsModal } from '$lib/stores/settings';
+	import { completedEntries } from '$lib/stats/circuit';
 	import WorkoutSummaryModal from '$lib/stats/WorkoutSummaryModal.svelte';
 	import { loadPendingCount, shares } from '$lib/stores/shares';
 	import { pushToast } from '$lib/stores/toasts';
@@ -14,6 +14,7 @@
 		setSummaryEntries,
 		summaryEntries,
 		summaryMetadata,
+		summaryRpe,
 		summaryModalOpen
 	} from '$lib/stats/summaryStore';
 	import { onMount } from 'svelte';
@@ -25,7 +26,6 @@
 	let summarySaving = $state(false);
 	let summarySaveError = $state('');
 	let pendingShareCount = $derived($shares.count ?? 0);
-	let trainActive = $derived(['/timer', '/counter', '/big-picture'].includes(page.url.pathname));
 
 	const openSettings = () => {
 		openSettingsModal();
@@ -38,9 +38,8 @@
 	const toggleMenu = () => (menuOpen = !menuOpen);
 	const closeMenu = () => (menuOpen = false);
 
-	const handleSummaryClose = (event: CustomEvent<{ entries: any[] }>) => {
+	const handleSummaryClose = ({ entries: nextEntries }: { entries: any[] }) => {
 		if (summarySaving) return;
-		const nextEntries = event?.detail?.entries;
 		if (Array.isArray(nextEntries)) {
 			setSummaryEntries(nextEntries);
 		}
@@ -53,17 +52,8 @@
 			if (!(event.target as HTMLElement).closest('.topbar')) closeMenu();
 		};
 		document.addEventListener('pointerdown', outside);
-		// ensure session cookie exists
-		fetch('/api/session').catch(() => {});
 		loadPendingCount();
 
-		if ('serviceWorker' in navigator) {
-			navigator.serviceWorker
-				.register('/service-worker.js', { type: 'module' })
-				.catch((err) => {
-					console.warn('Service worker registration failed', err);
-				});
-		}
 		return () => document.removeEventListener('pointerdown', outside);
 	});
 
@@ -77,14 +67,18 @@
 			const res = await fetch('/api/completed-workouts', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({
-						workoutId: meta.workoutId ?? null,
-						plannedWorkoutId: meta.plannedWorkoutId ?? null,
-						title: meta.title ?? 'Workout',
-						startedAt: meta.startedAt ?? null,
-						finishedAt: meta.finishedAt ?? Date.now(),
+				body: JSON.stringify({
+					expectedUserId: meta.userId,
+					workoutId: meta.workoutId ?? null,
+					wodSource: meta.wodSource,
+					plannedWorkoutId: meta.plannedWorkoutId ?? null,
+					title: meta.title ?? 'Workout',
+					startedAt: meta.startedAt ?? null,
+					finishedAt: meta.finishedAt ?? Date.now(),
 					durationSeconds: meta.durationSeconds ?? null,
-					entries
+					rpe: $summaryRpe,
+					tags: entries.some(row => row.prescription || row.tasks) ? ['WOD'] : [],
+					entries: completedEntries(entries, meta.phaseSeconds)
 				})
 			});
 			const data = await res.json().catch(() => ({}));
@@ -117,7 +111,6 @@
 </script>
 
 <svelte:head>
-	<link rel="icon" href={favicon} />
 	<link
 		rel="stylesheet"
 		href="/icons/remixicon.css"
@@ -134,24 +127,27 @@
 <div class="app-shell">
 	<header class="topbar">
 	<a class="brand" href="/" onclick={closeMenu} aria-label="KB Suite home">
-		<span class="dot" aria-hidden="true"></span>
+		<svg class="brand-mark" aria-hidden="true" viewBox="0 0 40 40">
+  <path fill="currentColor" fill-rule="evenodd" d="M9 17C2 4 9 1 20 1s18 3 11 16c7 5 7 15 0 21H9C2 32 2 22 9 17Zm5-2q6-2 12 0C31 7 28 6 20 6s-11 1-6 9Z"/>
+  <path fill="var(--color-on-accent)" d="M16 21h5l-6 11h-5zm9 0h5l-6 11h-5z"/>
+</svg>
 		<span class="brand-name">KB Suite</span>
 	</a>
-	<button class="menu-toggle" type="button" onclick={toggleMenu} aria-expanded={menuOpen} aria-controls="main-navigation">
-		<span class="sr-only">Toggle navigation</span>
-		<span class="menu-icon" aria-hidden="true"><span></span><span></span><span></span></span>
+	<button class="menu-toggle" aria-label="Toggle navigation" type="button" onclick={toggleMenu} aria-expanded={menuOpen} aria-controls="main-navigation">
+		<i class={menuOpen ? 'ri-close-line' : 'ri-menu-line'} aria-hidden="true"></i>
 	</button>
-	<nav id="main-navigation" aria-label="Main navigation" class:open={menuOpen}>
+	<nav id="main-navigation" aria-label="Main navigation" class={{ open: menuOpen }}>
 		<a href="/" aria-current={page.url.pathname === '/' ? 'page' : undefined} onclick={closeMenu}>Home</a>
 		<a href="/plan" aria-current={page.url.pathname === '/plan' ? 'page' : undefined} onclick={closeMenu}>
 			Planner
 			{#if pendingShareCount > 0}<span class="pill">{pendingShareCount}</span>{/if}
 		</a>
+		<a href="/wod" aria-current={page.url.pathname === '/wod' ? 'page' : undefined} onclick={closeMenu}>WOD</a>
 		<a href="/programs" aria-current={page.url.pathname === '/programs' ? 'page' : undefined} onclick={closeMenu}>Programs</a>
 		<a href="/workouts" aria-current={page.url.pathname === '/workouts' ? 'page' : undefined} onclick={closeMenu}>Workouts</a>
 		<a href="/history" aria-current={page.url.pathname === '/history' ? 'page' : undefined} onclick={closeMenu}>History</a>
-		<div class="train-nav" class:active={trainActive}>
-			<ActionMenu label="Train">
+		<div class="train-nav" >
+			<ActionMenu label="Train" icon="ri-play-fill">
 				<a href="/timer" aria-current={page.url.pathname === '/timer' ? 'page' : undefined} onclick={closeMenu}>Timer</a>
 				<a href="/counter" aria-current={page.url.pathname === '/counter' ? 'page' : undefined} onclick={closeMenu}>Rep Counter</a>
 				<a href="/big-picture" aria-current={page.url.pathname === '/big-picture' ? 'page' : undefined} onclick={closeMenu}>Big Picture</a>
@@ -159,8 +155,8 @@
 			</ActionMenu>
 		</div>
 		<div class="nav-utilities">
-			<a href="/auth" aria-current={page.url.pathname === '/auth' ? 'page' : undefined} onclick={closeMenu}>Account</a>
-			<button class="settings-btn" type="button" onclick={openSettings}>Settings</button>
+			<a href="/auth" aria-current={page.url.pathname === '/auth' ? 'page' : undefined} onclick={closeMenu}><i class="ri-user-3-line" aria-hidden="true"></i>Account</a>
+			<button class="settings-btn" type="button" aria-label="Settings" title="Settings" onclick={openSettings}><i class="ri-settings-3-line" aria-hidden="true"></i><span class="settings-label">Settings</span></button>
 		</div>
 	</nav>
 	</header>
@@ -172,182 +168,134 @@
 		entries={$summaryEntries}
 		saving={summarySaving}
 		saveError={summarySaveError}
-		on:close={handleSummaryClose}
-		on:save={(event) => saveCompleted(event.detail?.entries ?? [])}
+		onClose={handleSummaryClose}
+		onSave={({ entries }) => saveCompleted(entries)}
 	/>
 	<ToastStack />
 </div>
 
 <style>
-	.app-shell {
-		min-height: 100vh;
-	}
-
-	.topbar {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		padding: 0.75rem max(1rem, calc((100vw - 1320px) / 2));
-		position: sticky;
-		top: 0;
-		z-index: 9;
-		background: var(--color-surface-1);
-		border-bottom: 1px solid var(--color-border);
-	}
-
-	.brand {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.65rem;
-		color: var(--color-text-primary);
-	}
-
-	.brand .dot {
-		width: 12px;
-		height: 12px;
-		border-radius: 50%;
-		background: linear-gradient(135deg, #0ea5e9, #22c55e);
-		box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-accent) 25%, transparent);
-	}
-
-	nav {
-		display: flex;
-		align-items: center;
-		gap: 0.2rem;
-		font-weight: 600;
-		flex-wrap: nowrap;
-	}
-
-	.brand-name { font-weight: 700; white-space: nowrap; }
-	.nav-utilities { display: flex; align-items: center; gap: 0.2rem; margin-left: 0.65rem; padding-left: 0.65rem; border-left: 1px solid var(--color-border); }
-	.nav-utilities a { color: var(--color-text-muted); }
-	.settings-btn, nav a { min-height: 44px; }
-	nav a[aria-current="page"], .train-nav.active :global(summary) {
-		background: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface-1));
-		border-color: var(--color-accent);
-		color: var(--color-text-primary);
-	}
-	nav a {
-		color: var(--color-text-primary);
-		padding: 0.4rem 0.65rem;
-		border-radius: 10px;
-		border: 1px solid transparent;
-		transition: border-color 120ms ease, background 120ms ease;
-		display: inline-flex;
-		align-items: center;
-		gap: 0.35rem;
-	}
-
-	nav a:hover {
-		border-color: var(--color-border-hover);
-		background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
-	}
-
-	.settings-btn {
-		background: transparent;
-		color: var(--color-text-muted);
-		border: 1px solid transparent;
-		padding: 0.4rem 0.8rem;
-		border-radius: 10px;
-		cursor: pointer;
-		font-weight: 700;
-	}
-	.settings-btn:hover {
-		color: var(--color-text-primary);
-		background: var(--color-surface-2);
-	}
-	.pill {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: 18px;
-		height: 18px;
-		border-radius: 999px;
-		background: linear-gradient(135deg, var(--color-accent), var(--color-accent-hover));
-		color: var(--color-text-inverse);
-		font-size: 0.8rem;
-		padding: 0 0.4rem;
-	}
-
-	@media (max-width: 900px), (max-height: 600px) and (max-width: 1200px) {
-		.topbar {
-			flex-direction: row;
-			flex-wrap: wrap;
-			align-items: center;
-			gap: 0.5rem;
-			padding: 0.35rem 0.75rem;
-			background: var(--color-surface-1);
-			backdrop-filter: none;
-		}
-
-		.menu-toggle {
-			min-width: 48px;
-			min-height: 48px;
-			display: inline-flex;
-			align-items: center;
-			justify-content: center;
-			padding: 0.5rem;
-			border-radius: 10px;
-			border: 1px solid var(--color-border);
-			background: color-mix(in srgb, var(--color-surface-1) 70%, transparent);
-			color: var(--color-text-primary);
-		}
-
-		.menu-icon {
-			display: flex;
-			flex-direction: column;
-			gap: 5px;
-		}
-
-		.menu-icon span {
-			display: block;
-			width: 20px;
-			height: 2px;
-			background: currentColor;
-		}
-
-		nav {
-			width: 100%;
-			flex-direction: column;
-			align-items: flex-start;
-			gap: 0.35rem;
-			padding: 0.5rem 0;
-			border-top: 1px solid var(--color-border);
-			display: none;
-		}
-
-		nav { max-height: calc(100dvh - 64px); overflow-y: auto; }
-		.nav-utilities { width: 100%; margin: 0.35rem 0 0; padding: 0.5rem 0 0; border-left: 0; border-top: 1px solid var(--color-border); }
-		.train-nav { width: 100%; }
-		.train-nav :global(.action-options) { position: static; width: 100%; max-width: none; box-shadow: none; margin-top: 0.3rem; }
-		nav.open {
-			display: flex;
-		}
-
-		nav a,
-		.settings-btn {
-			padding: 0.45rem 0.65rem;
-			font-size: 0.95rem;
-			white-space: nowrap;
-			width: 100%;
-			text-align: left;
-		}
-	}
-
-	@media (min-width: 901px) and (min-height: 601px), (min-width: 1201px) {
-		.menu-toggle {
-			display: none;
-		}
-	}
-
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		padding: 0;
-		margin: -1px;
-		overflow: hidden;
-		clip: rect(0, 0, 0, 0);
-		border: 0;
-	}
+  .app-shell { min-height: 100vh; }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: clamp(1.5rem, 4vw, 3.5rem);
+    padding: 0 max(var(--page-gutter), (100% - var(--max-content)) / 2);
+    position: sticky;
+    top: 0;
+    z-index: 9;
+    background: var(--color-surface-1);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    color: var(--color-text-primary);
+    font: 700 1.33rem var(--font-display);
+    letter-spacing: -0.06em;
+    white-space: nowrap;
+  }
+  .brand-mark { width: 32px; height: 32px; color: var(--color-accent); }
+  nav, .nav-utilities, nav > a, .nav-utilities a, .settings-btn {
+    display: flex;
+    align-items: center;
+  }
+  nav { flex: 1; gap: clamp(0.7rem, 2.1vw, 2rem); }
+  nav > a, .nav-utilities a, .settings-btn {
+    position: relative;
+    min-height: 62px;
+    gap: 0.48rem;
+    font-weight: 550;
+    font-size: 0.875rem;
+    color: var(--color-text-muted);
+  }
+  nav > a[aria-current], .nav-utilities a[aria-current], nav a:hover, .settings-btn:hover {
+    color: var(--accent-ink);
+  }
+  nav > a[aria-current]::after, .nav-utilities a[aria-current]::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 3px;
+    background: var(--color-accent);
+  }
+  .nav-utilities { gap: 1.2rem; }
+  .nav-utilities i { font-size: 1.12rem; }
+  .settings-btn { border: 0; padding: 0; background: transparent; }
+  .settings-btn i { font-size: 1.25rem; }
+  .train-nav { margin-left: auto; }
+  .train-nav :global(summary) {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    border: 0;
+    font-weight: 650;
+    min-height: 36px;
+    padding: 0.5rem 0.8rem;
+    gap: 0.45rem;
+  }
+  .train-nav :global(summary:hover) { background: var(--color-accent-hover); color: var(--color-on-accent-hover); }
+  .train-nav :global(a[aria-current]) { color: var(--accent-ink); background: var(--tint); }
+  .pill {
+    padding: 0.12rem 0.4rem;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  .menu-toggle, .settings-label { display: none; }
+  @media (min-width: 901px) and (max-width: 1090px) {
+    .topbar { gap: 1.65rem; }
+    nav { gap: .95rem; }
+    .nav-utilities { gap: .9rem; }
+  }
+  @media (max-width: 900px), (max-height: 600px) and (max-width: 1200px) {
+    .topbar { flex-wrap: wrap; gap: 0; padding: 0 0.85rem; }
+    .brand { height: 52px; font-size: 1.18rem; }
+    .brand-mark { width: 28px; height: 28px; }
+    .menu-toggle {
+      display: grid;
+      place-items: center;
+      background: transparent;
+      color: var(--color-text-primary);
+      border: none;
+      min-height: 48px;
+      min-width: 48px;
+      margin-right: -0.6rem;
+      font-size: 1.4rem;
+    }
+    nav {
+      display: none;
+      flex: 1 0 100%;
+      max-height: calc(100dvh - 54px);
+      overflow-y: auto;
+      padding: 0.45rem 0;
+      border-top: 1px solid var(--color-border);
+      gap: 0.25rem;
+    }
+    nav.open { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    nav > a, .nav-utilities a, .settings-btn {
+      min-height: 44px;
+      border-radius: var(--radius-control);
+      padding: 0.55rem 0.75rem;
+      font-size: 0.93rem;
+      color: var(--color-text-primary);
+    }
+    nav > a[aria-current], .nav-utilities a[aria-current] { background: var(--tint); }
+    nav > a[aria-current]::after, .nav-utilities a[aria-current]::after { display: none; }
+    .train-nav, .nav-utilities { grid-column: 1 / -1; width: 100%; }
+    .train-nav :global(.action-options) {
+      position: static;
+      width: 100%;
+      max-width: none;
+      box-shadow: none;
+      margin-top: 0.3rem;
+    }
+    .train-nav :global(summary) { min-height: 44px; justify-content: flex-start; }
+    .train-nav :global(summary i:last-child) { margin-left: auto; }
+    .settings-label { display: inline; }
+    .nav-utilities { gap: 0.25rem; }
+    .nav-utilities > * { flex: 1; }
+  }
 </style>

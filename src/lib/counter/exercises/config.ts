@@ -1,4 +1,4 @@
-import type { DerivedThresholds, LockoutConfig } from '../pose/repCounter'
+import type { CounterThresholds } from './settings'
 import type { HandMode } from '../pose/signals'
 import {
   SwingRepCounter,
@@ -31,7 +31,7 @@ export const getExerciseOption = (id: ExerciseId) =>
 
 export const createCounterForExercise = (
   id: ExerciseId,
-  thresholds: { swing: DerivedThresholds; lockout: LockoutConfig }
+  thresholds: CounterThresholds
 ): RepCounter => {
   const opt = getExerciseOption(id)
   switch (opt.type) {

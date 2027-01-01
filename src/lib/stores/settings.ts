@@ -1,4 +1,5 @@
-import { browser } from '$app/environment'
+import { defaultCounter } from '$lib/counter/exercises/settings'
+import { browser } from '$app/env'
 import { writable } from 'svelte/store'
 import { defaultInsightsPrompt } from '$lib/ai/prompts'
 import { defaultNotesTemplates, type NotesTemplate } from '$lib/notes/templates'
@@ -23,20 +24,7 @@ interface SettingsState {
     skipDelaySeconds: number
     enableOverlayBigPictureFullscreen: boolean
   }
-  counter: {
-    lowFpsMode: boolean
-    voiceEnabled: boolean
-    debugOverlay: boolean
-    voiceSelected: string
-    swingApexHeight: number
-    swingResetHeight: number
-    swingHingeExit: number
-    swingMinRepMs: number
-    lockoutLowBand: number
-    lockoutHeadThresh: number
-    lockoutHoldMs: number
-    lockoutMinRepMs: number
-  }
+  counter: typeof defaultCounter
 }
 
 const themeKey = 'gs_ai_timer_theme'
@@ -64,20 +52,7 @@ const defaultState = (): SettingsState => ({
   aiInsightsPrompt: defaultInsightsPrompt,
   editor: { vimMode: false, notesTemplates: defaultNotesTemplates() },
   timer: { ttsEnabled: false, enableMetronome: false, notificationsEnabled: false, audioEnabled: true, openAiVoice: 'alloy', autoOpenSummaryOnComplete: true, skipDelaySeconds: 0, enableOverlayBigPictureFullscreen: false },
-  counter: {
-    lowFpsMode: false,
-    voiceEnabled: false,
-    debugOverlay: false,
-    voiceSelected: 'alloy',
-    swingApexHeight: 0.4,
-    swingResetHeight: -0.1,
-    swingHingeExit: 150,
-    swingMinRepMs: 400,
-    lockoutLowBand: 0.25,
-    lockoutHeadThresh: 0.5,
-    lockoutHoldMs: 75,
-    lockoutMinRepMs: 400
-  }
+  counter: { ...defaultCounter }
 })
 
 const loadSettings = (): SettingsState => {
@@ -127,6 +102,12 @@ const loadSettings = (): SettingsState => {
     const timer = timerRaw
       ? { ...defaultState().timer, ...JSON.parse(timerRaw) }
       : { ...defaultState().timer }
+    if (!timerRaw) {
+      const voice = window.localStorage.getItem('gs_ai_timer_openai_voice')
+      const metronome = window.localStorage.getItem('gs_ai_timer_metronome_enabled')
+      if (voice) timer.openAiVoice = voice
+      if (metronome !== null) timer.enableMetronome = metronome === 'true'
+    }
     const counter = counterRaw
       ? { ...defaultState().counter, ...JSON.parse(counterRaw) }
       : { ...defaultState().counter }
@@ -143,6 +124,7 @@ if (browser) {
   let saving = false
 
   const persistLocal = (value: SettingsState) => {
+    document.documentElement.dataset.theme = value.theme
     try {
       window.localStorage.setItem(themeKey, value.theme)
       if (value.openAiKey) {
@@ -158,7 +140,6 @@ if (browser) {
       window.localStorage.setItem(editorKey, JSON.stringify(value.editor))
       window.localStorage.setItem(timerKey, JSON.stringify(value.timer))
       window.localStorage.setItem(counterKey, JSON.stringify(value.counter))
-      document.documentElement.setAttribute('data-theme', value.theme)
     } catch (err) {
       console.warn('Failed to persist settings', err)
     }

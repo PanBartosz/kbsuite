@@ -1,15 +1,20 @@
 <script lang="ts">
+  import SessionBlocks from '$lib/stats/SessionBlocks.svelte'
   import { onDestroy, onMount } from 'svelte'
-  import YAML from 'yaml'
-  import { browser } from '$app/environment'
+  import { tryParsePlan } from '$lib/timer/lib/workoutPlan'
+  import { browser } from '$app/env'
   import { computePlanTotals } from '$lib/timer/lib/planTotals'
   import { loadInvites, loadPendingCount, shares, type Invite } from '$lib/stores/shares'
   import { buildPlannedSummary, type PlannedSummaryBlock } from '$lib/timer/lib/planSummary'
+  import { completedSets } from '$lib/stats/totals'
+  import type { Prescription } from '$lib/wod/model'
   import { categorizeExercise } from '$lib/timer/lib/exerciseCategorizer'
   import { buildAiPayloadBatch } from '$lib/stats/aiPayload'
   import { defaultInsightsPrompt, getInsightsPrompt } from '$lib/ai/prompts'
   import { settings } from '$lib/stores/settings'
   import { modal } from '$lib/actions/modal'
+  import TrainingWeek from '$lib/components/TrainingWeek.svelte'
+  import Kettlebell from '$lib/components/Kettlebell.svelte'
   import SessionOverview from '$lib/timer/components/shared/SessionOverview.svelte'
 
   type Planned = {
@@ -22,6 +27,7 @@
   }
 
   type CompletedSet = {
+    prescription?: Prescription
     round_label?: string
     set_label?: string
     reps?: number | null
@@ -34,6 +40,7 @@
   type CompletedWorkout = {
     id: string
     workout_id?: string | null
+    planned_workout_id?: string | null
     title?: string
     started_at?: number | null
     finished_at?: number | null
@@ -42,58 +49,65 @@
     notes?: string | null
     rpe?: number | null
     tags?: string[]
+    hr?: { attached: boolean; summary: { avgHr: number | null; maxHr: number | null } | null }
     sets: CompletedSet[]
   }
 
   type Totals = { work: number; rest: number; total: number }
 
   const modules = [
-    { href: '/plan', label: 'Planner', desc: 'Schedule and edit sessions', icon: 'ri-calendar-check-line' },
-    { href: '/programs', label: 'Programs', desc: 'Generate and compare training blocks', icon: 'ri-git-branch-line' },
-    { href: '/timer', label: 'Timer', desc: 'Run voice-guided timers', icon: 'ri-timer-2-line' },
-    { href: '/counter', label: 'Rep Counter', desc: 'Swing / lockout tracking', icon: 'ri-focus-3-line' },
-    { href: '/big-picture', label: 'Big Picture', desc: 'Timer + counter combo', icon: 'ri-layout-right-line' },
+    { href: '/timer', label: 'Timer', desc: 'Intervals & audio cues', icon: 'ri-timer-2-line' },
+    { href: '/counter', label: 'Rep Counter', desc: 'Swing & lockout tracking', icon: 'ri-focus-3-line' },
+    { href: '/big-picture', label: 'Big Picture', desc: 'Timer with rep counting', icon: 'ri-layout-right-line' },
     { href: '/workouts', label: 'Workouts', desc: 'Library & templates', icon: 'ri-play-list-2-line' },
-    { href: '/history', label: 'History', desc: 'Logs, HR, exports', icon: 'ri-bar-chart-box-line' },
-    { href: '/auth', label: 'Account', desc: 'Profile & settings', icon: 'ri-user-settings-line' }
+    { href: '/plan', label: 'Planner', desc: 'Schedule sessions', icon: 'ri-calendar-check-line' },
+    { href: '/programs', label: 'Programs', desc: 'Build training blocks', icon: 'ri-git-branch-line' },
+    { href: '/history', label: 'History', desc: 'Logs, heart rate & exports', icon: 'ri-line-chart-line' },
+    { href: '/auth', label: 'Account', desc: 'Profile & API tokens', icon: 'ri-user-settings-line' }
   ]
 
-  let todayPlan: Planned | null = null
-  let nextPlan: Planned | null = null
-  let planTotals: Totals | null = null
-  let todayPlanParsed: any | null = null
-  let todaySummary: PlannedSummaryBlock[] = []
+  let completed = $state.raw<CompletedWorkout[]>([])
+  let scheduled = $state.raw<Planned[]>([])
+  const plannedToday = $derived(scheduled.filter(p => dayKey(p.planned_for) === dayKey(Date.now())))
+  const resultsByPlan = $derived(new Map(completed.filter(w => w.planned_workout_id).map(w => [w.planned_workout_id,w.id])))
+  const todayPlan = $derived(plannedToday.find(p => !resultsByPlan.has(p.id)) ?? plannedToday[0])
+  const todayResult = $derived(todayPlan && resultsByPlan.get(todayPlan.id))
+  let nextPlan: Planned | null = $state(null)
+  const todayPlanParsed = $derived(tryParsePlan(todayPlan?.yaml_source).plan)
+  const planTotals = $derived(todayPlanParsed && computePlanTotals(todayPlanParsed))
+  const todaySummary = $derived(todayPlanParsed ? buildPlannedSummary(todayPlanParsed) : [])
   let nextPlanParsed: any | null = null
-  let nextSummary: PlannedSummaryBlock[] = []
-  let nextPlanTotals: Totals | null = null
-  let planLoading = false
-  let planError = ''
+  let nextSummary: PlannedSummaryBlock[] = $state([])
+  let nextPlanTotals: Totals | null = $state(null)
+  let planLoading = $state(false)
+  let planError = $state('')
 
   type WindowRange = 7 | 30
 
-  let historyLoading = false
-  let historyError = ''
-  let completed: CompletedWorkout[] = []
-  let recentRange: WindowRange = 7
-  let movementRange: WindowRange = 30
-  let recentSummary = { sessions: 0, totalMinutes: 0, avgRpe: null as number | null, streak: 0 }
-  let recentSeries: { key: string; label: string; minutes: number }[] = []
+  let historyLoading = $state(false)
+  let historyError = $state('')
+  let recentRange: WindowRange = $state(7)
+  let movementRange: WindowRange = $state(30)
+  let recentSummary = $state({ sessions: 0, totalMinutes: 0, avgRpe: null as number | null, streak: 0 })
+  let recentSeries: { key: string; label: string; minutes: number }[] = $state.raw([])
   let recentItems: CompletedWorkout[] = []
   let minutesTrend: number[] = []
   let hrSummaryHome: Record<string, { avgHr: number | null; maxHr: number | null }> = {}
   let hrFetchStatus: Record<string, 'pending' | 'done' | 'error'> = {}
-  let hrAvgSeries: (number | null)[] = []
-  let hrMaxSeries: (number | null)[] = []
-  let hasRecentActivity = false
-  let invites: Invite[] = []
-  let inviteDates: Record<string, string> = {}
-  let inviteStatus: Record<string, string> = {}
-  let inviteError: Record<string, string> = {}
+  // Chart.js adds array listeners. These datasets are always replaced as a whole.
+  let hrAvgSeries: (number | null)[] = $state.raw([])
+  let hrMaxSeries: (number | null)[] = $state.raw([])
+  let hasRecentActivity = $derived(recentSeries.some((s) => s.minutes > 0))
+  let invites: Invite[] = $state([])
+  let inviteDates: Record<string, string> = $state({})
+  let inviteStatus: Record<string, string> = $state({})
+  let inviteError: Record<string, string> = $state({})
 
-  let chartEl: HTMLCanvasElement | null = null
+  let chartEl: HTMLCanvasElement | null = $state(null)
   let chart: any = null
   let chartModule: any = null
-  let movementChartEl: HTMLCanvasElement | null = null
+  let movementOpen = $state(false)
+  let movementChartEl: HTMLCanvasElement | null = $state(null)
   let movementChart: any = null
   let movementBalance: {
     key: string
@@ -103,20 +117,20 @@
     pure: number
     weight: number
     sharedWeight: number
-  }[] = []
-  let movementSetCount = 0
+  }[] = $state([])
+  let movementSetCount = $state(0)
 
-let openAiKey = ''
-let insightsPrompt = defaultInsightsPrompt
-  let insightsQuestion = ''
-  let insightsStatus = ''
-  let insightsError = ''
-let insightsAnswer = ''
-let insightsHtml = ''
-let insightsLoading = false
-let insightsModalOpen = false
-let currentTheme = ''
-let movementInfoOpen = false
+  let openAiKey = $derived($settings.openAiKey ?? '')
+  let insightsPrompt = $derived(getInsightsPrompt($settings.aiInsightsPrompt))
+  let insightsQuestion = $state('')
+  let insightsStatus = $state('')
+  let insightsError = $state('')
+  let insightsAnswer = $state('')
+  let insightsHtml = $state('')
+  let insightsLoading = $state(false)
+  let insightsModalOpen = $state(false)
+  let currentTheme = $derived($settings.theme ?? '')
+  let movementInfoOpen = $state(false)
 
   const closeInsightsModal = () => {
     insightsModalOpen = false
@@ -128,9 +142,6 @@ let movementInfoOpen = false
 
 const OPENAI_CHAT_MODEL = 'gpt-5.1'
 
-$: openAiKey = $settings.openAiKey ?? ''
-$: insightsPrompt = getInsightsPrompt($settings.aiInsightsPrompt)
-$: currentTheme = $settings.theme ?? ''
 
   const bucketLabels: Record<string, string> = {
     hinge: 'Hinge',
@@ -153,17 +164,6 @@ $: currentTheme = $settings.theme ?? ''
 
   const formatDate = (ts: number) =>
     new Date(ts).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-
-  const coerceSeconds = (value: any) => {
-    const numeric = Number(value)
-    return Number.isFinite(numeric) && numeric >= 0 ? numeric : 0
-  }
-
-  const coerceRepetitions = (value: any) => {
-    const numeric = Number(value)
-    if (!Number.isFinite(numeric) || numeric <= 0) return 1
-    return Math.max(1, Math.round(numeric))
-  }
 
   const getCssVar = (name: string, fallback: string) => {
     if (!browser) return fallback
@@ -191,78 +191,6 @@ $: currentTheme = $settings.theme ?? ''
     return color
   }
 
-  const normalizePlan = (candidate: any) => {
-    if (!candidate || typeof candidate !== 'object') {
-      throw new Error('Plan must be an object')
-    }
-    if (!Array.isArray(candidate.rounds) || candidate.rounds.length === 0) {
-      throw new Error('Plan must include rounds')
-    }
-    const rounds = candidate.rounds.map((round: any, roundIndex: number) => {
-      if (!round || typeof round !== 'object') {
-        throw new Error(`Round ${roundIndex + 1} must be an object`)
-      }
-      if (!Array.isArray(round.sets) || round.sets.length === 0) {
-        throw new Error(`Round "${round.label ?? `#${roundIndex + 1}`}" requires sets`)
-      }
-      const roundId = round.id ?? `round-${roundIndex + 1}`
-      const transitionAfterSecondsRaw = round.transitionAfterSeconds
-      const transitionAfterSeconds =
-        transitionAfterSecondsRaw === undefined ||
-        transitionAfterSecondsRaw === null ||
-        transitionAfterSecondsRaw === ''
-          ? undefined
-          : coerceSeconds(transitionAfterSecondsRaw)
-      return {
-        id: roundId,
-        label: round.label ?? `Round ${roundIndex + 1}`,
-        repetitions: coerceRepetitions(round.repetitions),
-        restAfterSeconds: coerceSeconds(round.restAfterSeconds),
-        ...(transitionAfterSeconds !== undefined ? { transitionAfterSeconds } : {}),
-        sets: round.sets.map((set: any, setIndex: number) => ({
-          id: set.id ?? `${roundId}-set-${setIndex + 1}`,
-          label: set.label ?? `Set ${setIndex + 1}`,
-          workSeconds: coerceSeconds(set.workSeconds),
-          restSeconds: coerceSeconds(set.restSeconds),
-          repetitions: coerceRepetitions(set.repetitions),
-          transitionSeconds: coerceSeconds(set.transitionSeconds)
-        }))
-      }
-    })
-
-    return {
-      title: candidate.title ?? 'Session',
-      description: typeof candidate.description === 'string' ? candidate.description : '',
-      preStartSeconds: coerceSeconds(candidate.preStartSeconds),
-      preStartLabel:
-        typeof candidate.preStartLabel === 'string' && candidate.preStartLabel.trim()
-          ? candidate.preStartLabel.trim()
-          : 'Prepare',
-      rounds
-    }
-  }
-
-const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
-  if (!yaml) return null
-  try {
-    const parsed = YAML.parse(yaml)
-    const plan = normalizePlan(parsed)
-    return computePlanTotals(plan)
-  } catch {
-    return null
-  }
-}
-
-  const parsePlanFromYaml = (yaml?: string | null) => {
-    if (!yaml) return null
-    try {
-      const parsed = YAML.parse(yaml)
-      return normalizePlan(parsed)
-    } catch {
-      return null
-    }
-  }
-
   const durationSeconds = (item: CompletedWorkout) => {
     const direct = Number(item.duration_s)
     if (Number.isFinite(direct) && direct > 0) return direct
@@ -276,6 +204,11 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
     return setSum
   }
 
+  const trainingDays = $derived(completed.map(item => ({
+    at: Number(item.finished_at ?? item.started_at ?? item.created_at ?? 0),
+    seconds: durationSeconds(item), title: item.title || 'Workout', plan: item.planned_workout_id
+  })))
+
   const normalizeCompleted = (item: any): CompletedWorkout => ({
     ...item,
     tags: Array.isArray(item.tags)
@@ -288,7 +221,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
   })
 
   const defaultInviteDate = (invite: Invite) =>
-    invite?.planned_for ? new Date(invite.planned_for).toISOString().slice(0, 10) : ''
+    invite?.planned_for ? dayKey(invite.planned_for) : ''
 
   const setInviteDate = (id: string, value: string) => {
     inviteDates = { ...inviteDates, [id]: value }
@@ -300,7 +233,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
     const invite = inviteForId(id)
     if (!invite) return
     const dateStr = inviteDates[id] || defaultInviteDate(invite)
-    const plannedFor = dateStr ? Date.parse(dateStr) : null
+    const plannedFor = dateStr ? new Date(dateStr + 'T12:00:00').getTime() : null
     if (!plannedFor) {
       inviteError = { ...inviteError, [id]: 'Pick a date.' }
       return
@@ -316,7 +249,6 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data?.error ?? 'Failed to accept')
       await loadPendingCount()
-      await loadInvites('incoming', 'pending')
       inviteStatus = { ...inviteStatus, [id]: 'Added to planner.' }
       setTimeout(() => {
         inviteStatus = { ...inviteStatus, [id]: '' }
@@ -340,7 +272,6 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data?.error ?? 'Failed to reject')
       await loadPendingCount()
-      await loadInvites('incoming', 'pending')
       inviteStatus = { ...inviteStatus, [id]: 'Rejected.' }
       setTimeout(() => {
         inviteStatus = { ...inviteStatus, [id]: '' }
@@ -380,17 +311,19 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
         return
       }
       item.sets?.forEach((set) => {
-        const cats = categorizeExercise(set.set_label, set.round_label)
+        const count = completedSets(set)
+        if (!count || ['prep','mobility'].includes(set.prescription?.role ?? '')) return
+        const cats = categorizeExercise(set.set_label, set.prescription ? null : set.round_label)
         if (!cats.size) return
-        countedSets += 1
-        const share = 1 / cats.size
+        countedSets += count
+        const share = count / cats.size
         cats.forEach((c) => {
           const bucket = (c.toLowerCase() as keyof typeof totals) || 'other'
           totals[bucket] = (totals[bucket] ?? 0) + share
           if (cats.size > 1) {
             shared[bucket] = (shared[bucket] ?? 0) + share
           } else {
-            pure[bucket] = (pure[bucket] ?? 0) + 1
+            pure[bucket] = (pure[bucket] ?? 0) + count
           }
         })
       })
@@ -549,48 +482,28 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
     const today = new Date()
     today.setHours(0, 0, 0, 0)
     const todayKey = dayKey(today.getTime())
-    const hasTodaySession =
-      items.find((item) => {
-        const ts = Number(item.finished_at ?? item.started_at ?? item.created_at ?? 0)
-        if (!Number.isFinite(ts)) return false
-        return dayKey(ts) === todayKey
-      }) !== undefined
-    const cutoffDisplay = new Date(today)
-    cutoffDisplay.setDate(today.getDate() - (range - 1))
-    const cutoffTrend = new Date(today)
-    cutoffTrend.setDate(today.getDate() - (lookbackDays - 1))
-    const perDay: Record<string, number> = {}
-    for (let i = lookbackDays - 1; i >= 0; i--) {
+    const sessions = items.map((item) => ({
+      item, key: dayKey(Number(item.finished_at ?? item.started_at ?? item.created_at ?? 0))
+    }))
+    const activeDays = new Set(sessions.map(({ key }) => key))
+    // Until the first session today, show the last full 7 or 30 days.
+    const offset = activeDays.has(todayKey) ? 0 : 1
+    const keyAt = (daysAgo: number) => {
       const d = new Date(today)
-      d.setDate(today.getDate() - i)
-      const key = dayKey(d.getTime())
-      if (!hasTodaySession && key === todayKey) continue
-      perDay[key] = 0
+      d.setDate(today.getDate() - daysAgo)
+      return dayKey(d.getTime())
     }
-
-    const itemsInRangeForTrend = items.filter((item) => {
-      const ts = Number(item.finished_at ?? item.started_at ?? item.created_at ?? 0)
-      if (!Number.isFinite(ts)) return false
-      const normalized = new Date(ts)
-      normalized.setHours(0, 0, 0, 0)
-      return normalized.getTime() >= cutoffTrend.getTime() && normalized.getTime() <= today.getTime()
-    })
-
-    itemsInRangeForTrend.forEach((item) => {
-      const ts = Number(item.finished_at ?? item.started_at ?? item.created_at ?? 0)
-      if (!Number.isFinite(ts)) return
-      const key = dayKey(ts)
+    const perDay = new Map<string, number>()
+    for (let i = lookbackDays - 1; i >= 0; i--) perDay.set(keyAt(i + offset), 0)
+    const firstDisplayDay = keyAt(range - 1 + offset)
+    const itemsInRangeForDisplay: CompletedWorkout[] = []
+    for (const { item, key } of sessions) {
+      const previous = perDay.get(key)
+      if (previous === undefined) continue
       const minutes = durationSeconds(item) / 60
-      perDay[key] = (perDay[key] ?? 0) + (Number.isFinite(minutes) ? Math.max(minutes, 0) : 0)
-    })
-
-    const itemsInRangeForDisplay = items.filter((item) => {
-      const ts = Number(item.finished_at ?? item.started_at ?? item.created_at ?? 0)
-      if (!Number.isFinite(ts)) return false
-      const normalized = new Date(ts)
-      normalized.setHours(0, 0, 0, 0)
-      return normalized.getTime() >= cutoffDisplay.getTime() && normalized.getTime() <= today.getTime()
-    })
+      if (Number.isFinite(minutes)) perDay.set(key, previous + Math.max(minutes, 0))
+      if (key >= firstDisplayDay) itemsInRangeForDisplay.push(item)
+    }
 
     const rpeValues = itemsInRangeForDisplay
       .map((it) => Number(it.rpe))
@@ -600,8 +513,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
         ? Math.round((rpeValues.reduce((acc, v) => acc + v, 0) / rpeValues.length) * 10) / 10
         : null
 
-    const seriesAll = Object.entries(perDay)
-      .sort(([a], [b]) => (a < b ? -1 : 1))
+    const seriesAll = Array.from(perDay)
       .map(([key, minutes]) => ({
         key,
         label: key.slice(5).replace('-', '/'),
@@ -609,28 +521,8 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
       }))
     const series = seriesAll.slice(Math.max(0, seriesAll.length - range))
 
-    const streak = (() => {
-      let count = 0
-      const lookback = Math.max(30, range + 7)
-      const startingOffset = hasTodaySession ? 0 : 1
-      for (let i = startingOffset; i < lookback; i++) {
-        const d = new Date(today)
-        d.setDate(today.getDate() - i)
-        const key = dayKey(d.getTime())
-        const any =
-          items.find((item) => {
-            const ts = Number(item.finished_at ?? item.started_at ?? item.created_at ?? 0)
-            if (!Number.isFinite(ts)) return false
-            return dayKey(ts) === key
-          }) !== undefined
-        if (any) {
-          count += 1
-        } else {
-          break
-        }
-      }
-      return count
-    })()
+    let streak = 0
+    while (activeDays.has(keyAt(streak + offset))) streak++
 
     recentSummary = {
       sessions: itemsInRangeForDisplay.length,
@@ -681,7 +573,6 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
     })
     hrAvgSeries = avgSeries
     hrMaxSeries = maxSeries
-    if (browser && chartEl && recentSeries.length) updateChart()
   }
 
   const fetchHrSummary = async (id: string) => {
@@ -707,7 +598,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
 
   const refreshHrForRecent = async () => {
     const targets = recentItems.filter(
-      (item) => !hrSummaryHome[item.id] && hrFetchStatus[item.id] !== 'pending'
+      (item) => item.hr?.attached !== false && !hrSummaryHome[item.id] && hrFetchStatus[item.id] !== 'pending'
     )
     if (!targets.length) {
       buildHrSeries()
@@ -737,6 +628,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
     if (!chartModule) {
       chartModule = await import('chart.js/auto')
     }
+    if (!chartEl?.isConnected || !hasRecentActivity) return
     const ChartCtor = chartModule.default
     if (!ChartCtor) return
     if (chart) {
@@ -744,12 +636,13 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
     }
     const accent = getCssVar('--color-accent', '#22d3ee')
     const accentHover = getCssVar('--color-accent-hover', accent)
-    const trendColor = getCssVar('--color-warning', '#fbbf24')
+    const trendColor = getCssVar('--color-warning-strong', '#fbbf24')
     const hrAvgColor = getCssVar('--color-success', '#34d399')
     const hrMaxColor = getCssVar('--color-danger', '#f87171')
     const textColor = getCssVar('--color-text-muted', '#94a3b8')
     const gridColor = toRgba(getCssVar('--color-border', 'rgba(255,255,255,0.1)'), 0.65)
     const labels = recentSeries.map((s) => s.label)
+    const hasHr = hrAvgSeries.some(v => v != null) || hrMaxSeries.some(v => v != null)
     const trendLabel = recentRange === 7 ? 'Smoothed trend' : '7-day avg'
     chart = new ChartCtor(chartEl.getContext('2d'), {
       type: 'bar',
@@ -761,8 +654,10 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
             data: recentSeries.map((s) => s.minutes),
             backgroundColor: toRgba(accent, 0.8),
             borderColor: accentHover,
-            borderWidth: 1,
-            borderRadius: 8
+            borderWidth: 0,
+            order: 2,
+            maxBarThickness: 44,
+            borderRadius: 4
           },
           {
             type: 'line',
@@ -808,13 +703,18 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
       },
       options: {
         responsive: true,
+        animation: false,
+        interaction: { intersect: false, mode: 'index' },
         maintainAspectRatio: false,
         scales: {
           y: {
-            ticks: { color: textColor },
+            beginAtZero: true,
+            border: { display: false },
+            ticks: { color: textColor, maxTicksLimit: 5 },
             grid: { color: gridColor }
           },
           y1: {
+            display: hasHr,
             position: 'right',
             ticks: { color: textColor },
             grid: { drawOnChartArea: false },
@@ -828,7 +728,13 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
         plugins: {
           legend: {
             display: true,
-            labels: { color: textColor }
+            align: 'start',
+            labels: {
+              color: textColor, usePointStyle: true, pointStyle: 'circle', boxHeight: 6, padding: 14,
+              font: { family: 'Inter Variable', size: 11 },
+              filter: (entry: { datasetIndex: number }) => hasHr || entry.datasetIndex < 2,
+              sort: (a: { datasetIndex: number }, b: { datasetIndex: number }) => a.datasetIndex - b.datasetIndex
+            }
           }
         }
       }
@@ -841,7 +747,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
       chartModule = await import('chart.js/auto')
     }
     const ChartCtor = chartModule.default
-    if (!ChartCtor) return
+    if (!ChartCtor || !movementChartEl?.isConnected || !movementOpen) return
     if (movementChart) movementChart.destroy()
     const accent = getCssVar('--color-accent', '#22d3ee')
     const warning = getCssVar('--color-warning', '#fbbf24')
@@ -932,11 +838,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
   const loadTodayPlan = async () => {
     planLoading = true
     planError = ''
-    todayPlan = null
     nextPlan = null
-    planTotals = null
-    todayPlanParsed = null
-    todaySummary = []
     nextPlanParsed = null
     nextSummary = []
     nextPlanTotals = null
@@ -945,22 +847,16 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
       if (!res.ok) throw new Error('Failed to load plans')
       const data = await res.json().catch(() => ({}))
       const items: Planned[] = data?.items ?? []
-      const key = dayKey(Date.now())
-      todayPlan = items.find((p) => dayKey(p.planned_for) === key) ?? null
+      scheduled = items
       if (!todayPlan) {
         const upcoming = items
           .filter((p) => p.planned_for > Date.now())
           .sort((a, b) => a.planned_for - b.planned_for)
         nextPlan = upcoming[0] ?? null
       }
-      if (todayPlan?.yaml_source) {
-        todayPlanParsed = parsePlanFromYaml(todayPlan.yaml_source)
-        planTotals = todayPlanParsed ? computePlanTotals(todayPlanParsed) : safeTotalsFromYaml(todayPlan.yaml_source)
-        todaySummary = todayPlanParsed ? buildPlannedSummary(todayPlanParsed) : []
-      }
       if (!todayPlan && nextPlan?.yaml_source) {
-        nextPlanParsed = parsePlanFromYaml(nextPlan.yaml_source)
-        nextPlanTotals = nextPlanParsed ? computePlanTotals(nextPlanParsed) : safeTotalsFromYaml(nextPlan.yaml_source)
+        nextPlanParsed = tryParsePlan(nextPlan.yaml_source).plan
+        nextPlanTotals = nextPlanParsed ? computePlanTotals(nextPlanParsed) : null
         nextSummary = nextPlanParsed ? buildPlannedSummary(nextPlanParsed) : []
       }
     } catch (err) {
@@ -978,6 +874,9 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
       if (!res.ok) throw new Error('Failed to load history')
       const data = await res.json()
       completed = (data?.items ?? []).map(normalizeCompleted)
+      hrSummaryHome = Object.fromEntries(completed.flatMap(({ id, hr }) =>
+        hr?.summary ? [[id, hr.summary]] : []
+      ))
       computeRecentView(completed, recentRange)
       updateMovementBalance(completed, movementRange)
       await refreshHrForRecent()
@@ -999,7 +898,6 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
   const loadAll = () => {
     loadTodayPlan()
     loadHistory()
-    loadInvites('incoming', 'pending')
     loadPendingCount()
   }
 
@@ -1017,33 +915,42 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
     if (movementChart) movementChart.destroy()
   })
 
-  $: hasRecentActivity = recentSeries.some((s) => s.minutes > 0)
 
-  $: if (!hasRecentActivity && chart) {
-    chart.destroy()
-    chart = null
-  }
+  $effect(() => {
+    if (!hasRecentActivity && chart) {
+      chart.destroy()
+      chart = null
+    }
+  })
 
-  $: if (!movementBalance.length && movementChart) {
-    movementChart.destroy()
-    movementChart = null
-  }
+  $effect(() => {
+    if ((!movementOpen || !movementBalance.length) && movementChart) {
+      movementChart.destroy()
+      movementChart = null
+    }
+  })
 
-  $: if (browser && recentSeries.length && chartEl) {
-    updateChart()
-  }
-  $: if (browser && movementBalance.length && movementChartEl) {
-    updateMovementChart()
-  }
-  $: if (browser && currentTheme && recentSeries.length && chartEl) {
-    updateChart()
-  }
-  $: if (browser && currentTheme && movementBalance.length && movementChartEl) {
-    updateMovementChart()
-  }
+  $effect(() => {
+    if (browser && currentTheme && hasRecentActivity && chartEl && recentSeries.length &&
+      hrAvgSeries.length && hrMaxSeries.length) {
+      updateChart()
+    }
+  })
+  $effect(() => {
+    if (browser && currentTheme && movementOpen && movementBalance.length && movementChartEl) {
+      updateMovementChart()
+    }
+  })
 </script>
 
 <div class="home">
+  <header class="route-heading">
+    <h1>Training overview</h1>
+    <time datetime={dayKey(Date.now())}>
+      <i class="ri-calendar-2-line" aria-hidden="true"></i>
+      {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+    </time>
+  </header>
 
   {#if invites.length > 0}
   <section class="panel invites-card">
@@ -1052,14 +959,14 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
         <p class="eyebrow">Invites</p>
         <h2>Shared workouts</h2>
       </div>
-      <button class="ghost" on:click={() => loadInvites('incoming', 'pending')}>Refresh</button>
+      <button class="ghost" onclick={() => loadInvites('incoming', 'pending')}>Refresh</button>
     </div>
     {#if invites.length === 0}
       <p class="muted">No incoming workouts right now.</p>
     {:else}
       <div class="invite-list">
         {#each invites.slice(0, 4) as invite}
-          {@const dateId = `invite-${invite.id}-date`}
+          {const dateId = $derived(`invite-${invite.id}-date`)}
           <article class="invite">
             <div class="invite-meta">
               <h3>{invite.title || 'Shared workout'}</h3>
@@ -1074,13 +981,13 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
                 type="date"
                 id={dateId}
                 value={inviteDates[invite.id] || defaultInviteDate(invite)}
-                on:input={(e) => setInviteDate(invite.id, (e.target as HTMLInputElement).value)}
+                oninput={(e) => setInviteDate(invite.id, (e.target as HTMLInputElement).value)}
               />
               <div class="buttons">
-                <button class="primary" on:click={() => acceptInvite(invite.id)} disabled={!!inviteStatus[invite.id]}>
+                <button class="primary" onclick={() => acceptInvite(invite.id)} disabled={!!inviteStatus[invite.id]}>
                   {inviteStatus[invite.id] || 'Accept'}
                 </button>
-                <button class="ghost danger" on:click={() => rejectInvite(invite.id)} disabled={inviteStatus[invite.id] === 'Updating…'}>
+                <button class="ghost danger" onclick={() => rejectInvite(invite.id)} disabled={inviteStatus[invite.id] === 'Updating…'}>
                   Reject
                 </button>
               </div>
@@ -1097,43 +1004,43 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
 
   {/if}
 
+  <TrainingWeek planned={scheduled} sessions={trainingDays} keyFor={dayKey} />
+
   <div class="split">
     <section class="panel today-card">
-      <div class="panel-head today-head">
-        <div>
-          <p class="eyebrow">Today</p>
-          {#if todayPlan}
-            <h2>{todayPlan.title}</h2>
-            <p class="muted small">{formatDate(todayPlan.planned_for)}</p>
-          {:else}
-            <h2>{formatDate(Date.now())}</h2>
-            <p class="muted small">No planned session</p>
-          {/if}
-        </div>
+      <div class="illustration"><Kettlebell /></div>
+      <div class="today-head">
+        <p class="eyebrow">
+          <i class={todayResult ? 'ri-check-line' : 'ri-calendar-event-line'} aria-hidden="true"></i>
+          {todayResult ? 'Completed today' : 'Today'}
+          {#if plannedToday.length>1}<a href="/plan">{plannedToday.length} plans</a>{/if}
+        </p>
         {#if todayPlan}
-          <span class="pill success">Planned</span>
-        {:else}
-          <span class="pill muted">No plan</span>
+          <h2>{todayPlan.title || 'Planned workout'}</h2>
+        {:else if !planLoading && !planError}
+          <h2>No session planned</h2>
+          {#if !nextPlan}<p>Build a WOD around your time, equipment and recent training.</p>{/if}
         {/if}
       </div>
-
       {#if planLoading}
         <p class="muted">Loading plan…</p>
       {:else if planError}
         <p class="error">{planError}</p>
-        <button class="ghost" on:click={loadTodayPlan}>Retry</button>
+        <button class="ghost" onclick={loadTodayPlan}>Retry</button>
       {:else if todayPlan}
         <div class="today-body">
           <div class="actions">
-            <a class="btn primary" href={`/timer?planned=${todayPlan.id}`}>Start workout</a>
+            {#if todayResult}<a class="btn primary" href={'/history#cw-' + todayResult}>View result</a>{/if}
+            <a class={['btn',todayResult ? 'ghost' : 'primary']} href={`/timer?planned=${todayPlan.id}`}><i class="ri-play-fill" aria-hidden="true"></i>{todayResult ? 'Repeat' : 'Start workout'}</a>
             <a class="btn ghost" href={`/big-picture?planned=${todayPlan.id}`}>Big Picture</a>
             <a class="btn ghost" href="/plan">Edit plan</a>
+            {#if todayPlanParsed?.wod}<a class="btn ghost" href={'/wod?planned=' + encodeURIComponent(todayPlan.id)}>Adapt WOD</a>{/if}
           </div>
           {#if planTotals}
-            <SessionOverview totals={planTotals} roundCount={todayPlanParsed?.rounds?.length ?? 0} />
+            <SessionOverview variant="compact" totals={planTotals} roundCount={todayPlanParsed?.rounds?.length ?? 0} />
           {/if}
           <details class="session-details">
-            <summary>Session details</summary>
+            <summary>Session details <i class="ri-arrow-down-s-line" aria-hidden="true"></i></summary>
           {#if todayPlan.tags?.length}
             <div class="tags">
               {#each todayPlan.tags.slice(0, 4) as tag}
@@ -1149,105 +1056,29 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
           {/if}
           {#if todayPlanParsed}
             {#if todaySummary.length}
-              <div class="compact-summary rich planner-summary">
-                {#each todaySummary as block}
-                  <div class="summary-block">
-                    <div class="summary-title">
-                      {#if block.count && block.count > 1}
-                        <span class="chip-pill pill-count">{block.count} ×</span>
-                      {/if}
-                      {block.title}
-                    </div>
-                    {#if block.items?.length}
-                      <div class="summary-items">
-                        {#each block.items as it}
-                          <span class="summary-chip fancy">
-                            {#if it.label}<span class="chip-label">{it.label}</span>{/if}
-                            <span class="chip-pill pill-count">{it.count ?? 1} ×</span>
-                            {#if it.work}
-                              <span class="chip-pill">
-                                <span>{it.work}</span>
-                              </span>
-                            {/if}
-                            {#if it.on || it.off}
-                              <span class="chip-pill pill-rest">
-                                {#if it.on}<span class="on">{it.on}</span>{/if}
-                                {#if it.off}
-                                  <span class="divider">/</span>
-                                  <span class="off">{it.off}</span>
-                                {/if}
-                              </span>
-                            {/if}
-                            {#if !it.label && !it.work && !it.on && !it.off}
-                              <span>{it.baseRaw}</span>
-                            {/if}
-                          </span>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                {/each}
-              </div>
+              <SessionBlocks blocks={todaySummary} showSingle />
             {/if}
           {/if}
           </details>
         </div>
       {:else}
         <div class="empty">
-          <p>No planned session today.</p>
           {#if nextPlan}
             <div class="next-plan">
               <p class="label muted small">Next planned</p>
               <p class="next-title">{nextPlan.title}</p>
               <p class="muted small">{formatDate(nextPlan.planned_for)}</p>
               {#if nextSummary.length}
-                <div class="compact-summary rich planner-summary mini">
-                  {#each nextSummary as block}
-                    <div class="summary-block">
-                      <div class="summary-title">
-                        {#if block.count && block.count > 1}
-                          <span class="chip-pill pill-count">{block.count} ×</span>
-                        {/if}
-                        {block.title}
-                      </div>
-                      {#if block.items?.length}
-                        <div class="summary-items">
-                          {#each block.items as it}
-                            <span class="summary-chip fancy">
-                              {#if it.label}<span class="chip-label">{it.label}</span>{/if}
-                              <span class="chip-pill pill-count">{it.count ?? 1} ×</span>
-                              {#if it.work}
-                                <span class="chip-pill">
-                                  <span>{it.work}</span>
-                                </span>
-                              {/if}
-                              {#if it.on || it.off}
-                                <span class="chip-pill pill-rest">
-                                  {#if it.on}<span class="on">{it.on}</span>{/if}
-                                  {#if it.off}
-                                    <span class="divider">/</span>
-                                    <span class="off">{it.off}</span>
-                                  {/if}
-                                </span>
-                              {/if}
-                              {#if !it.label && !it.work && !it.on && !it.off}
-                                <span>{it.baseRaw}</span>
-                              {/if}
-                            </span>
-                          {/each}
-                        </div>
-                      {/if}
-                    </div>
-                  {/each}
-                </div>
+                <SessionBlocks blocks={nextSummary} compact showSingle />
               {:else if nextPlanTotals}
                 <SessionOverview totals={nextPlanTotals} roundCount={0} variant="mini" />
               {/if}
             </div>
           {/if}
           <div class="actions">
-            <a class="btn primary" href="/plan">Open planner</a>
-            <a class="btn ghost" href="/timer">Start blank timer</a>
+            <a class="btn primary" href="/wod"><i class="ri-equalizer-line" aria-hidden="true"></i>Build WOD</a>
+            <a class="btn ghost" href="/plan">Open planner</a>
+            <a class="btn ghost" href="/timer"><i class="ri-timer-2-line" aria-hidden="true"></i>Start blank timer</a>
           </div>
         </div>
       {/if}
@@ -1255,28 +1086,12 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
 
     <section class="panel week-card">
       <div class="panel-head">
-        <div>
-          <p class="eyebrow">Last {rangeLabel(recentRange)}</p>
-          <h2>Recent training</h2>
-        </div>
-        <div class="panel-actions">
-          <div class="range-toggle" aria-label="Select training range">
-            <button
-              class={`toggle ${recentRange === 7 ? 'active' : ''}`}
-              type="button"
-              on:click={() => setRecentRange(7)}
-            >
-              7d
-            </button>
-            <button
-              class={`toggle ${recentRange === 30 ? 'active' : ''}`}
-              type="button"
-              on:click={() => setRecentRange(30)}
-            >
-              30d
-            </button>
-          </div>
-          <a class="ghost" href="/history">History</a>
+        <h2>Recent training</h2>
+        <div class="range-toggle" role="group" aria-label="Select training range">
+          {#each [7, 30] as days}
+            <button type="button" class={['toggle', { active: recentRange === days }]} aria-pressed={recentRange === days}
+              onclick={() => setRecentRange(days as WindowRange)}>{days}d</button>
+          {/each}
         </div>
       </div>
 
@@ -1284,16 +1099,16 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
         <p class="muted">Loading history…</p>
       {:else if historyError}
         <p class="error">{historyError}</p>
-        <button class="ghost" on:click={loadHistory}>Retry</button>
+        <button class="ghost" onclick={loadHistory}>Retry</button>
       {:else}
         <div class="week-stats">
           <div class="stat">
-            <p class="label">Sessions ({rangeLabel(recentRange)})</p>
+            <p class="label">Sessions</p>
             <strong>{recentSummary.sessions}</strong>
           </div>
           <div class="stat">
-            <p class="label">Volume (min)</p>
-            <strong>{recentSummary.totalMinutes}</strong>
+            <p class="label">Volume</p>
+            <strong>{recentSummary.totalMinutes}<small> min</small></strong>
           </div>
           <div class="stat">
             <p class="label">Avg RPE</p>
@@ -1301,12 +1116,18 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
           </div>
           <div class="stat">
             <p class="label">Streak</p>
-            <strong>{recentSummary.streak}d</strong>
+            <strong>{recentSummary.streak}<small> d</small></strong>
           </div>
         </div>
         <div class="chart-card">
           {#if !hasRecentActivity}
-            <p class="muted">No sessions in the selected window.</p>
+            <div class="empty-plot">
+              <p>{recentSummary.sessions ? 'No duration recorded' : 'No sessions in the last ' + recentRange + ' days'}</p>
+              {#each Array(7) as _, i}
+                {const day = $derived(recentSeries[Math.round(i * (recentSeries.length - 1) / 6)])}
+                <span>{day?.label}</span>
+              {/each}
+            </div>
           {:else}
             <div class="chart-shell">
               <canvas bind:this={chartEl}></canvas>
@@ -1314,10 +1135,11 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
           {/if}
         </div>
         <div class="insights-row">
-          <button class="btn ghost" type="button" on:click={() => (insightsModalOpen = true)}>Ask AI (7d)</button>
+          <button type="button" onclick={() => (insightsModalOpen = true)}><i class="ri-chat-3-line" aria-hidden="true"></i>Ask AI (7d)</button>
+          <a href="/history">History <i class="ri-arrow-right-line" aria-hidden="true"></i></a>
         </div>
-        <details class="balance">
-          <summary>Movement mix</summary>
+        <details class="balance" bind:open={movementOpen}>
+          <summary>Movement mix <i class="ri-arrow-down-s-line" aria-hidden="true"></i></summary>
           <div class="balance-head">
             <div class="balance-title">
               <span class="muted small">Last {rangeLabel(movementRange)} · estimated from exercise names</span>
@@ -1327,20 +1149,20 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
                 <button
                   class={`toggle ${movementRange === 7 ? 'active' : ''}`}
                   type="button"
-                  on:click={() => setMovementRange(7)}
+                  onclick={() => setMovementRange(7)}
                 >
                   7d
                 </button>
                 <button
                   class={`toggle ${movementRange === 30 ? 'active' : ''}`}
                   type="button"
-                  on:click={() => setMovementRange(30)}
+                  onclick={() => setMovementRange(30)}
                 >
                   30d
                 </button>
               </div>
               <span class="muted small">Total sets: {movementSetCount}</span>
-              <button class="ghost info-btn" type="button" on:click={() => (movementInfoOpen = true)}>?</button>
+              <button class="ghost info-btn" type="button" onclick={() => (movementInfoOpen = true)}>?</button>
             </div>
           </div>
           {#if !movementBalance.length}
@@ -1359,33 +1181,34 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
     </section>
   </div>
 
-  <div class="lower-grid">
-  <section class="panel modules">
+  <section class="modules">
+    <div class="directory">
+      <h2>Quick access</h2>
+      <a href="/wod"><i class="ri-equalizer-line" aria-hidden="true"></i> WOD builder <i class="ri-arrow-right-line" aria-hidden="true"></i></a>
+    </div>
     <div class="cards">
       {#each modules as mod}
         <a class="card" href={mod.href}>
-          <div class="icon">
-              <i class={mod.icon}></i>
-            </div>
-            <div class="card-body">
-              <h3>{mod.label}</h3>
-              <p class="muted small">{mod.desc}</p>
-            </div>
-          </a>
-        {/each}
-      </div>
-    </section>
-  </div>
+          <i class={mod.icon} aria-hidden="true"></i>
+          <div>
+            <h3>{mod.label}</h3>
+            <p>{mod.desc}</p>
+          </div>
+          <i class="arrow ri-arrow-right-up-line" aria-hidden="true"></i>
+        </a>
+      {/each}
+    </div>
+  </section>
 
   {#if insightsModalOpen}
-    <div class="insights-modal" use:modal={{ onClose: closeInsightsModal }}>
+    <div class="insights-modal" role="dialog" aria-modal="true" aria-label="AI insights" {@attach modal(() => ({ onClose: closeInsightsModal }))}>
       <div class="insights-panel">
         <div class="insights-head">
           <div>
             <p class="eyebrow">AI insights</p>
             <h3>Last 7 days</h3>
           </div>
-          <button class="ghost" type="button" on:click={closeInsightsModal} aria-label="Close">✕</button>
+          <button class="ghost" type="button" onclick={closeInsightsModal} aria-label="Close">✕</button>
         </div>
         <textarea
           placeholder="Ask a question (optional). Default: trends in volume and RPE."
@@ -1395,12 +1218,12 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
           <button
             class="primary"
             type="button"
-            on:click={generateInsights}
+            onclick={generateInsights}
             disabled={insightsLoading || !openAiKey.trim()}
           >
             {insightsLoading ? 'Generating…' : 'Generate insights'}
           </button>
-          <button class="ghost" type="button" on:click={closeInsightsModal}>Close</button>
+          <button class="ghost" type="button" onclick={closeInsightsModal}>Close</button>
           {#if insightsStatus}<span class="muted small">{insightsStatus}</span>{/if}
           {#if insightsError}<span class="error small">{insightsError}</span>{/if}
         </div>
@@ -1414,14 +1237,14 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
   {/if}
 
   {#if movementInfoOpen}
-    <div class="insights-modal" use:modal={{ onClose: closeMovementInfoModal }}>
+    <div class="insights-modal" role="dialog" aria-modal="true" aria-label="Movement mix" {@attach modal(() => ({ onClose: closeMovementInfoModal }))}>
       <div class="insights-panel">
         <div class="insights-head">
           <div>
             <p class="eyebrow">How we tally</p>
             <h3>Movement mix</h3>
           </div>
-          <button class="ghost" type="button" on:click={closeMovementInfoModal} aria-label="Close">✕</button>
+          <button class="ghost" type="button" onclick={closeMovementInfoModal} aria-label="Close">✕</button>
         </div>
         <div class="insights-body">
           <ul>
@@ -1456,247 +1279,252 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
 </div>
 
 <style>
-  .home {
+  .home { display: grid; gap: 1.15rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+  .route-heading { padding-bottom: 0; margin-bottom: -.8rem; }
+  .route-heading h1 { font-size: clamp(1.7rem,2.85vw,2.5rem); letter-spacing: -.055em; }
+  .route-heading time {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+  }
+  .route-heading i { font-size: 1.05rem; }
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0,.96fr) minmax(0,1.04fr);
+    gap: clamp(1rem, 2.5vw, 2.5rem);
+    padding: .5rem 0 1.15rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .panel { min-width: 0; padding: 1.4rem; }
+  .panel h2 { margin: 0; font-size: 1.25rem; }
+  .split .panel { background: transparent; padding: 0; border: 0; box-shadow: none; border-radius: 0; }
+  .split .today-card {
+    --bell-paper: var(--color-bg);
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-    max-width: 1420px;
-    width: 100%;
-    margin: 0 auto;
-    min-width: 0;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-right: 1px solid var(--color-border);
+    padding-right: clamp(1rem,2.5vw,2.5rem);
   }
-
-  .page-head {
+  .illustration { position: absolute; width: 43%; right: 3%; top: 50%; transform: translateY(-50%); z-index: -1; }
+  .today-card:has(:global(.today-body, .next-plan)) .illustration { width: 24%; top: .15rem; transform: none; right: 4%; }
+  .today-head { margin: auto 0; width: 65%; }
+  .today-head .eyebrow {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-
-  .split {
-    order: -1;
-    display: grid;
-    align-items: start;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-    gap: 1rem;
-  }
-
-  .panel h2 {
-    margin: 0;
-  }
-
-  .panel-actions {
-    display: inline-flex;
-    align-items: center;
     gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-
-  .range-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.15rem;
-    padding: 0.1rem;
-    border: 1px solid var(--color-border);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--color-surface-2) 70%, transparent);
-  }
-
-  .range-toggle.small {
-    padding: 0.05rem;
-  }
-
-  .range-toggle .toggle {
-    border: none;
-    background: transparent;
-    color: var(--color-text-muted);
-    padding: 0.2rem 0.7rem;
-    border-radius: 999px;
     font-weight: 700;
-    cursor: pointer;
+    align-items: center;
+    margin: 0 0 1.2rem;
+    letter-spacing: 0.11em;
   }
-
-  .range-toggle .toggle.active {
-    background: color-mix(in srgb, var(--color-accent) 20%, transparent);
-    color: var(--color-text-primary);
+  .eyebrow i { font-size: 1.1rem; line-height: 1; }
+  .today-head h2 {
+    font-size: clamp(1.8rem, 3.6vw, 3.15rem);
+    line-height: 1.09;
+    letter-spacing: -0.05em;
+    text-wrap: balance;
+    max-width: 16ch;
+    overflow-wrap: anywhere;
   }
-  @media (max-width: 640px) {
-    .range-toggle {
-      gap: 0.1rem;
-      padding: 0.05rem 0.15rem;
-    }
-    .range-toggle .toggle {
-      padding: 0.18rem 0.55rem;
-      font-size: 0.95rem;
-    }
-  }
-
-  .panel .pill {
-    font-size: 0.9rem;
-    padding: 0.2rem 0.55rem;
-    border-radius: 999px;
+  .today-head p:not(.eyebrow) { margin: 0.8rem 0 0; max-width: 31ch; font-size: 0.91rem; }
+  .today-card:has(:global(.today-body, .next-plan)) .today-head { width: 74%; margin: 0.2rem 0 1rem; }
+  .today-card:has(:global(.today-body, .next-plan)) .eyebrow { margin-bottom: 0.6rem; }
+  .today-body { display: grid; gap: 1.2rem; min-width: 0; grid-template-columns: minmax(0,1fr); }
+  .tags { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+  .tag-pill { font-size: 0.78rem; padding: 0.15rem 0.45rem; border-radius: 4px; background: var(--color-surface-1); }
+  .next-plan { margin-block: 0.35rem 1rem; }
+  .next-plan p { margin: 0.2rem 0; }
+  .next-title { font-weight: 650; color: var(--color-text-primary); }
+  .actions { display: flex; gap: 0.55rem; flex-wrap: wrap; }
+  .empty .actions { margin-top: 1rem; }
+  .btn, .ghost, .primary {
     border: 1px solid var(--color-border);
-  }
-
-  .pill.success {
-    border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
-    background: color-mix(in srgb, var(--color-accent) 25%, transparent);
+    background: var(--color-surface-1);
     color: var(--color-text-primary);
-  }
-
-  .pill.muted {
-    color: var(--color-text-muted);
-  }
-
-  .tags {
-    display: inline-flex;
-    gap: 0.35rem;
-    flex-wrap: wrap;
-  }
-
-  /* tighten overview grid on home so four stats fit one row */
-  .today-card :global(.overview__grid) {
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 0.5rem;
-  }
-
-  .tag-pill {
-    padding: 0.2rem 0.55rem;
-    border-radius: 999px;
-    border: 1px solid var(--color-border);
-    font-size: 0.9rem;
-    background: color-mix(in srgb, var(--color-surface-3) 70%, transparent);
-  }
-
-  .tag-pill.muted {
-    color: var(--color-text-muted);
-  }
-
-  .next-plan {
-    padding: 0.65rem 0.75rem;
-    border: 1px dashed var(--color-border);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--color-surface-2) 70%, transparent);
-  }
-
-  .next-title {
-    margin: 0.2rem 0;
-    font-weight: 600;
-  }
-
-  .actions {
-    display: flex;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-    margin-top: 0.9rem;
-  }
-
-  .btn {
+    border-radius: var(--radius-control);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.35rem;
-    padding: 0.55rem 0.9rem;
-    border-radius: 12px;
-    border: 1px solid var(--color-border);
-    color: var(--color-text-primary);
-    text-decoration: none;
+    gap: 0.4rem;
+    font-size: 0.84rem;
+    padding: 0.48rem 0.9rem;
+    min-height: var(--control-height);
+    font-weight: 590;
   }
-
-  .btn.primary {
-    background: var(--color-accent);
-    border: none;
-    color: var(--color-on-accent);
+  .btn i { font-size: 1.03rem; }
+  .primary { background: var(--color-accent); color: var(--color-on-accent); border-color: transparent; }
+  .danger, .error { color: var(--color-danger); }
+  .muted, .small { color: var(--color-text-muted); font-size: 0.82rem; }
+  .week-card { display: flex; flex-direction: column; padding-bottom: 0; }
+  .week-card .panel-head { gap: 0.45rem; flex-wrap: wrap; }
+  .range-toggle {
+    display: inline-flex;
+    padding: 3px;
+    background: var(--color-surface-3);
+    border-radius: var(--radius-control);
+    gap: 2px;
   }
-
-  .btn.ghost {
+  .toggle {
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 0.26rem 0.72rem;
     background: transparent;
+    font-size: 0.77rem;
+    font-weight: 600;
+    color: var(--color-text-muted);
   }
-
-  .empty {
-    margin-top: 0.25rem;
+  .toggle.active {
+    background: var(--color-surface-1);
+    color: var(--color-text-primary);
+    border-color: var(--color-border);
+    box-shadow: var(--shadow-card);
   }
-
-  .week-card .week-stats {
+  .week-stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); margin-block: 1.35rem 1.05rem; }
+  .stat { display: grid; align-content: space-between; gap: 0.2rem; }
+  .stat + .stat { border-left: 1px solid var(--color-border); padding-left: clamp(0.65rem, 1.6vw, 1.45rem); }
+  .stat p { font-size: 0.795rem; font-weight: 500; margin: 0; }
+  .stat strong { font: 650 1.8rem/1.1 var(--font-display); letter-spacing: -0.04em; }
+  .stat small { margin-inline-start: .22em; font: 500 0.86rem 'Inter Variable', sans-serif; color: var(--color-text-muted); letter-spacing: 0; }
+  .chart-card { flex: 1; margin-bottom: 1rem; min-width: 0; }
+  .chart-shell { position: relative; height: 168px; }
+  .chart-shell canvas, .movement-chart canvas { max-width: 100%; }
+  .empty-plot { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; position: relative; }
+  .empty-plot p {
+    place-self: center;
+    grid-column: 1/-1;
+    grid-row: 1;
+    margin: 0;
+    color: var(--color-text-muted);
+    background: var(--color-surface-2);
+    font-size: 0.84rem;
+    padding: 0.35rem 0.7rem;
+    z-index: 1;
+  }
+  .empty-plot::before {
+    content: '';
+    grid-column: 1/-1;
+    grid-row: 1;
+    height: 100px;
+    background: repeating-linear-gradient(to bottom, var(--color-border-soft) 0px 1px, transparent 1px 33px);
+  }
+  .empty-plot span {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-    gap: 0.55rem;
+    justify-items: center;
+    font-size: 0.7rem;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
   }
-  @media (max-width: 640px) {
-    .week-card .week-stats {
-      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-      gap: 0.4rem;
-    }
-    .week-card .panel-head {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 0.35rem;
-    }
-    .week-card .panel-actions {
-      width: 100%;
-      justify-content: space-between;
-    }
-    .week-card .panel-actions .range-toggle {
-      order: 1;
-    }
-    .week-card .panel-actions a {
-      font-size: 0.95rem;
-    }
-  }
-
-  .chart-card {
-    margin-top: 0.85rem;
-    padding: 0.75rem;
-    border-radius: 14px;
-    border: 1px solid var(--color-border);
-    background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
-  }
-  @media (max-width: 640px) {
-    .chart-card {
-      padding: 0.6rem;
-    }
-  }
-
-  .chart-shell {
-    height: 220px;
-    width: 100%;
-  }
-  @media (max-width: 640px) {
-    .chart-shell {
-      height: 190px;
-    }
-    .chart-shell canvas {
-      max-height: 190px;
-    }
-  }
-  .chart-shell canvas,
-  .movement-chart canvas {
-    width: 100% !important;
-    max-width: 100%;
-  }
-
+  .empty-plot span::before { content: ''; width: 26%; height: 3px; margin: -2px 0 6px; border-radius: 2px; background: var(--color-border-hover); }
+  .balance, .session-details { border-top: 1px solid var(--color-border); }
+  .balance { position: relative; }
+  .balance[open] { padding-bottom: 1rem; }
   .insights-row {
-    margin-top: 0.35rem;
-  }
-  @media (max-width: 640px) {
-    .insights-row {
-      margin-top: 0.15rem;
-    }
-  }
-
-  .balance {
-    margin-top: 0.75rem;
+    position: relative;
+    z-index: 1;
+    align-self: flex-end;
+    margin-bottom: -54px;
+    height: 54px;
     display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
+    align-items: center;
+    gap: 1rem;
   }
-  @media (max-width: 640px) {
-    .balance {
-      margin-top: 0.5rem;
-      gap: 0.35rem;
-    }
+  .insights-row a, .insights-row button, .balance summary, .session-details summary {
+    color: var(--color-text-secondary);
+    font-size: 0.825rem;
+    font-weight: 570;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    min-height: 54px;
+    list-style: none;
   }
-
+  .insights-row a { color: var(--accent-ink); }
+  .insights-row i, summary i { font-size: 1rem; }
+  .balance summary:hover, .session-details summary:hover, .insights-row button:hover { color: var(--accent-ink); }
+  summary::-webkit-details-marker { display: none; }
+  details[open] > summary i { transform: rotate(180deg); }
+  .session-details summary { min-height: 40px; }
+  .balance-actions { flex-wrap: wrap; }
+  .directory { display: flex; align-items: center; justify-content: space-between; margin-block: 0 .45rem; }
+  .directory a { display: inline-flex; gap: .4rem; align-items: center; font-weight: 580; font-size: .865rem; color: var(--accent-ink); }
+  .modules h2 { font-size: 1.18rem; margin: 0; }
+  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 2rem; }
+  .card {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    color: var(--color-text-primary);
+    border-bottom: 1px solid var(--color-border-soft);
+    padding: .9rem .15rem;
+    transition: background-color 120ms;
+  }
+  .card:focus-visible { outline-offset: -3px; }
+  .card:hover { background: var(--tint); }
+  .card:hover h3, .card:hover .arrow { color: var(--accent-ink); }
+  .card i { font-size: 1.45rem; color: var(--accent-ink); }
+  .card .arrow { font-size: 1rem; margin-left: auto; color: var(--color-text-muted); }
+  .card h3 { font: 640 0.93rem/1.35 'Inter Variable', sans-serif; margin: 0; letter-spacing: -0.015em; }
+  .card p { font-size: 0.78rem; margin: 0.16rem 0 0; }
+  @media (max-width: 1060px) {
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .illustration { width: 39%; top: 40%; }
+    .panel { padding: 1.1rem; }
+    .week-card { padding-bottom: 0; }
+    .stat p { font-size: 0.75rem; }
+  }
+  @media (max-width: 850px) {
+    .home, .split { gap: 0.85rem; }
+    .split { grid-template-columns: minmax(0, 1fr); }
+    .split .today-card { min-height: 220px; padding: 0 0 1rem; border: none; border-bottom: 1px solid var(--color-border); }
+    .cards { column-gap: .85rem; }
+    .today-head .eyebrow { margin-bottom: 0.65rem; }
+    .today-head p:not(.eyebrow) { font-size: 0.83rem; }
+    .illustration { width: min(38%, 175px); top: 40%; }
+    .today-card:has(:global(.today-body, .next-plan)) .illustration { width: min(24%, 112px); top: 0; }
+    .route-heading { padding-block: 0.2rem; }
+    .route-heading time { font-size: 0.76rem; }
+    .week-stats { margin-block: 1rem; }
+  }
+  @media (max-width: 540px) {
+    .panel { padding: 1rem; }
+    .week-card { padding-bottom: 0; }
+    .route-heading h1 { font-size: 1.47rem; }
+    .route-heading { gap: .2rem; margin-bottom: -.5rem; }
+    .route-heading time { font-size: .715rem; }
+    .split .today-card { min-height: 0; }
+    .today-head h2 { font-size: 1.78rem; }
+    .today-body { gap: .9rem; }
+    .today-card .today-head { margin: .1rem 0 .3rem; }
+    .route-heading i { display: none; }
+    .week-card h2 { font-size: 1.08rem; }
+    .stat strong { font-size: 1.5rem; }
+    .stat p, .card p { font-size: 0.72rem; }
+    .stat + .stat { padding-left: 0.45rem; }
+    .insights-row { gap: 0.6rem; }
+    .insights-row a, .insights-row button, .balance summary { font-size: 0.735rem; gap: 0.2rem; }
+    .insights-row button i { display: none; }
+    .card { padding: .7rem .12rem; gap: 0.6rem; align-items: flex-start; }
+    .card i { font-size: 1.2rem; }
+    .card .arrow { display: none; }
+    .card h3 { font-size: 0.85rem; }
+    .btn { flex: 1 1 auto; font-size: 0.8rem; padding: 0.45rem 0.55rem; }
+    .invite { grid-template-columns: 1fr; align-items: flex-start; }
+    .empty-plot span { font-size: 0.64rem; }
+  }
+  @media (max-width: 370px) {
+    .insights-row { margin: 0; height: auto; }
+    .empty .btn i, .card i { display: none; }
+    .week-stats { grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+    .stat:nth-child(odd) { padding-left: 0; border-left: none; }
+  }
   .balance-head {
     display: flex;
     align-items: center;
@@ -1720,7 +1548,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
     display: inline-block;
   }
   .movement-legend .swatch.pure {
-    background: linear-gradient(135deg, var(--color-accent), var(--color-accent-hover));
+    background: var(--color-accent);
   }
   .movement-legend .swatch.shared {
     background: color-mix(in srgb, var(--color-warning) 60%, transparent);
@@ -1782,7 +1610,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
   .insights-panel {
     background: var(--color-surface-2);
     border: 1px solid var(--color-border);
-    border-radius: 16px;
+    border-radius: var(--radius-card);
     width: min(640px, 95vw);
     max-height: 90vh;
     overflow: auto;
@@ -1803,7 +1631,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
   .insights-panel textarea {
     width: 100%;
     min-height: 80px;
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -1817,7 +1645,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
   }
   .insights-body {
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 0.75rem;
     background: color-mix(in srgb, var(--color-surface-1) 75%, transparent);
     max-height: 300px;
@@ -1839,7 +1667,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
 
   .invite {
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-control);
     padding: 0.75rem;
     background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
     display: grid;
@@ -1860,7 +1688,7 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
 
   .invite-actions input[type='date'] {
     padding: 0.4rem 0.55rem;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background: var(--color-surface-1);
     color: var(--color-text-primary);
@@ -1872,199 +1700,4 @@ const safeTotalsFromYaml = (yaml?: string | null): Totals | null => {
     flex-wrap: wrap;
   }
   /* Compact summary chips (shared with planner) */
-  .compact-summary {
-    margin-top: 0.4rem;
-    padding: 0.6rem 0.75rem;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
-    border: 1px solid var(--color-border);
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    color: var(--color-text-primary);
-    font-size: 0.95rem;
-  }
-  .compact-summary.rich {
-    gap: 0.4rem;
-  }
-  .compact-summary.mini {
-    font-size: 0.85rem;
-    padding: 0.5rem 0.65rem;
-    background: color-mix(in srgb, var(--color-surface-2) 45%, transparent);
-    border-color: color-mix(in srgb, var(--color-border) 65%, transparent);
-    gap: 0.25rem;
-    color: var(--color-text-muted);
-  }
-  .summary-block {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-  }
-  .summary-title {
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-  }
-  .summary-items {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-  .summary-chip {
-    padding: 0.25rem 0.5rem;
-    border-radius: 10px;
-    border: 1px solid var(--color-border);
-    background: color-mix(in srgb, var(--color-surface-1) 65%, transparent);
-    font-size: 0.9rem;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    flex-wrap: wrap;
-  }
-  .chip-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.15rem 0.45rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
-    border: 1px solid color-mix(in srgb, var(--color-border) 80%, transparent);
-  }
-  .summary-chip.fancy .chip-label {
-    font-weight: 600;
-    color: var(--color-text-primary);
-  }
-  .summary-chip.fancy .chip-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.15rem 0.45rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--color-surface-2) 85%, transparent);
-    border: 1px solid color-mix(in srgb, var(--color-border) 80%, transparent);
-  }
-  .summary-chip.fancy .chip-pill.pill-rest {
-    background: color-mix(in srgb, var(--color-surface-2) 60%, transparent);
-  }
-  .summary-chip.fancy .chip-pill .on {
-    font-weight: 600;
-  }
-  .summary-chip.fancy .chip-pill .off {
-    opacity: 0.7;
-  }
-  .summary-chip.fancy .chip-pill .divider {
-    opacity: 0.5;
-  }
-  .summary-chip.fancy .chip-pill.pill-count,
-  .chip-pill.pill-count {
-    font-weight: 700;
-    background: color-mix(in srgb, var(--color-surface-2) 80%, transparent);
-  }
-  .compact-summary.mini .summary-chip {
-    font-size: 0.82rem;
-    padding: 0.18rem 0.4rem;
-    gap: 0.25rem;
-    background: color-mix(in srgb, var(--color-surface-1) 35%, transparent);
-    border-color: color-mix(in srgb, var(--color-border) 60%, transparent);
-  }
-  .compact-summary.mini .chip-pill {
-    padding: 0.12rem 0.35rem;
-    gap: 0.2rem;
-    background: color-mix(in srgb, var(--color-surface-2) 50%, transparent);
-    border-color: color-mix(in srgb, var(--color-border) 55%, transparent);
-    color: color-mix(in srgb, var(--color-text-muted) 90%, var(--color-text-primary) 10%);
-  }
-  .compact-summary.mini .summary-title {
-    gap: 0.25rem;
-  }
-
-  .lower-grid {
-    display: block;
-  }
-
-  .modules .cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 0.85rem 1rem;
-    margin-top: 0.35rem;
-    align-items: stretch;
-  }
-
-  .modules .card {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    padding: 0.9rem;
-    border-radius: 14px;
-    border: 1px solid var(--color-border);
-    background: color-mix(in srgb, var(--color-surface-2) 85%, transparent);
-    color: var(--color-text-primary);
-    transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
-    text-decoration: none;
-    min-height: 110px;
-  }
-
-  .modules .card:hover {
-    transform: translateY(-2px);
-    border-color: var(--color-accent);
-    background: color-mix(in srgb, var(--color-surface-1) 85%, transparent);
-  }
-
-  .modules .icon {
-    width: 38px;
-    height: 38px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--color-accent) 20%, transparent);
-    color: var(--color-accent);
-    border: 1px solid color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
-  }
-
-  .modules h3 {
-    margin: 0;
-  }
-
-  .ghost {
-    background: transparent;
-    color: var(--color-text-primary);
-    border: 1px solid var(--color-border);
-  }
-
-  .muted.small {
-    font-size: 0.9rem;
-  }
-
-  .error {
-    color: var(--color-danger);
-  }
-
-  .error.small {
-    font-size: 0.9rem;
-  }
-
-  @media (max-width: 720px) {
-    .page-head {
-      flex-direction: column;
-      align-items: flex-start;
-    }
-    .invite {
-      grid-template-columns: 1fr;
-      align-items: flex-start;
-    }
-    .balance-row {
-      grid-template-columns: 80px 1fr 40px;
-    }
-  }
-  .today-body { display: grid; gap: 1rem; margin-top: 1rem; min-width: 0; }
-  .session-details { border-top: 1px solid var(--color-border); padding-top: 0.35rem; }
-  .session-details summary { padding: 0.6rem 0; min-height: 44px; cursor: pointer; font-weight: 600; }
-  .session-details[open] summary { margin-bottom: 0.5rem; }
-  .today-body .actions { margin: 0; }
-  .today-body .actions .btn { min-height: 44px; display: inline-flex; align-items: center; }
-  .balance > summary { min-height: 44px; padding: 0.6rem 0; cursor: pointer; font-weight: 600; }
-  .balance { border-top: 1px solid var(--color-border); }
-  .balance[open] > summary { margin-bottom: 0.5rem; }
 </style>

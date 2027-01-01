@@ -7,6 +7,7 @@ import {
 } from '$lib/server/db'
 import crypto from 'node:crypto'
 import YAML from 'yaml'
+import { withoutLoads } from '$lib/timer/lib/workoutLoads'
 
 const COOKIE_NAME = 'kb_session'
 
@@ -82,6 +83,16 @@ export const POST = async ({ params, request, cookies }) => {
     parsedJson = null
   }
   parsedJson = parsePlanJson(planned.yaml_source, parsedJson)
+  let source = planned.yaml_source ?? ''
+  if (body?.omitLoads === true) {
+    try {
+      const unloaded = withoutLoads(source)
+      parsedJson = unloaded.plan
+      source = unloaded.source
+    } catch {
+      return json({ error: 'Check the plan YAML before sharing without weights.' }, { status: 400 })
+    }
+  }
   const resolvedTitle =
     (typeof planned.title === 'string' ? planned.title.trim() : '') ||
     (typeof parsedJson?.title === 'string' ? parsedJson.title.trim() : '') ||
@@ -100,7 +111,7 @@ export const POST = async ({ params, request, cookies }) => {
     recipient.id,
     planned.id,
     resolvedTitle,
-    planned.yaml_source ?? '',
+    source,
     parsedJson ? JSON.stringify(parsedJson) : null,
     plannedForOverride || planned.planned_for || null,
     planned.notes ?? '',
