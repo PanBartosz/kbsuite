@@ -2,7 +2,7 @@
 	import '../app.css';
 	import SettingsModal from '$lib/components/SettingsModal.svelte';
 	import ToastStack from '$lib/components/ToastStack.svelte';
-	import { openSettingsModal } from '$lib/stores/settings';
+	import { openSettingsModal, startSettingsSync } from '$lib/stores/settings';
 	import { completedEntries } from '$lib/stats/circuit';
 	import WorkoutSummaryModal from '$lib/stats/WorkoutSummaryModal.svelte';
 	import { loadPendingCount, shares } from '$lib/stores/shares';
@@ -46,6 +46,8 @@
 		closeSummaryModal();
 		summarySaveError = '';
 	};
+
+	onMount(startSettingsSync);
 
 	onMount(() => {
 		const outside = (event: PointerEvent) => {

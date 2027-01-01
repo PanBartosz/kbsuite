@@ -61,6 +61,7 @@ jobs:
           node scripts/smoke-container.mjs http://127.0.0.1:4180
 
       - name: Browser regressions against the release image
+        id: browser
         env:
           KB_BROWSER_EXTERNAL: '1'
           KB_BROWSER_PORT: '4180'
@@ -76,6 +77,18 @@ jobs:
             docker logs --tail 100 kb-suite-smoke
             docker rm --force kb-suite-smoke
           fi
+
+      - name: Keep diagnostics for failed browser tests
+        if: failure() && steps.browser.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-failures-${{ github.run_attempt }}
+          path: |
+            test-results/**/error-context.md
+            test-results/**/test-failed-*.png
+            test-results/**/trace.zip
+          retention-days: 3
+          if-no-files-found: ignore
 
       - name: Log in to GHCR
         if: github.ref == 'refs/heads/main'

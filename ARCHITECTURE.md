@@ -113,7 +113,7 @@ Core tables (simplified):
 - `src/lib/stores/settings.ts` is the canonical client store.
   - Persists to `localStorage` (theme, timer/counter settings, local-only OpenAI API key, and insights prompt).
   - Syncs non-secret settings to `PUT /api/settings` (API key is intentionally not sent).
-  - Pulls initial server settings from `GET /api/settings` and merges into local settings.
+  - The root layout starts `GET /api/settings` on mount, after the session cookie is set. On the client-only Timer, Big Picture and Counter routes, loading settings at module import time would race the layout data and could create two guest accounts on a first visit. The local theme and settings remain available immediately.
 - The six palettes live in `src/app.css`. The head script in `src/app.html` reads the saved local theme before hydration. The settings dialog previews a draft palette locally and applies it to the document on save.
 
 ## WOD builder
@@ -225,7 +225,7 @@ Validation/editor experience:
 ## Deployment
 
 - Pushes to `main` and manual runs start [the image workflow](.github/workflows/docker-build-push.yml). It checks types and runs unit tests on Node 24, then builds the production app once in Docker. GitHub Actions caches npm downloads and BuildKit layers. A newer run on the same ref cancels the previous one.
-- A disposable container runs the resulting image on loopback. `scripts/smoke-container.mjs` checks startup, SQLite, WOD profiles and workout history. Playwright exercises that same container, including the real pose model. [Local instructions](README.md#check-a-change) cover both checks.
+- A disposable container runs the resulting image on loopback. `scripts/smoke-container.mjs` checks startup, SQLite, WOD profiles and workout history. Playwright exercises that same container, including the real pose model. Failed browser tests retain their error context, screenshots and traces for three days. [Local instructions](README.md#check-a-change) cover both checks.
 - After tests pass on `main`, the GHCR login step uses the repository secret `GHCR_TOKEN` with write access to the existing package. The workflow token only needs read access to repository contents. The workflow pushes the full commit SHA tag and checks the registry digest and OCI revision label. It updates `latest` only if the commit still heads `main`, then verifies that both tags resolve to the same digest.
 - The Docker build uses the Linux binary bundled with the locked `better-sqlite3` dependency. It skips dependency install scripts and explicitly runs SvelteKit preparation and the production build. Vite preview listens on port 4173.
 - `.dockerignore` excludes local databases and browser artifacts. `docker-compose.yml` mounts the external volume `kb_suite_data` to `/app/data`.

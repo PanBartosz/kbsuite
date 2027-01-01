@@ -52,6 +52,24 @@ async function loadWorkout(page: any) {
   await expect(page.locator('.mobile-workout')).toBeVisible()
 }
 
+for (const path of ['/big-picture', '/timer', '/counter']) {
+  test(`first visit to ${path} uses the layout session for settings even on a slow connection`, async ({ page }) => {
+    // Client-only routes load the session separately from the page scripts.
+    // Delay the data request so importing the settings store wins that race.
+    await page.route('**/__data.json*', async route => {
+      await new Promise(resolve => setTimeout(resolve, 250))
+      await route.continue()
+    })
+    const settings = page.waitForResponse(response => new URL(response.url()).pathname === '/api/settings')
+    await page.goto(path)
+    const response = await settings
+    const cookie = await response.request().headerValue('cookie')
+    expect(/(?:^|;\s*)kb_session=/.test(cookie ?? '')).toBe(true)
+    const session = await (await page.request.get('/api/session')).json()
+    expect((await response.json()).userId).toBe(session.userId)
+  })
+}
+
 for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 360, height: 640 }]) {
   test(`numbers and controls fit ${viewport.width}×${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport)

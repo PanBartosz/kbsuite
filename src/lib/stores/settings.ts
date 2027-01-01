@@ -119,9 +119,12 @@ const loadSettings = (): SettingsState => {
 
 export const settings = writable<SettingsState>(loadSettings())
 
-if (browser) {
+// Client-only pages load the root layout's session in parallel with JS imports.
+// Wait for the layout to mount before any request that can issue a guest cookie.
+export function startSettingsSync() {
   let initialized = false
   let saving = false
+  const controller = new AbortController()
 
   const persistLocal = (value: SettingsState) => {
     document.documentElement.dataset.theme = value.theme
@@ -145,7 +148,7 @@ if (browser) {
     }
   }
 
-  settings.subscribe((value) => {
+  const unsubscribe = settings.subscribe((value) => {
     persistLocal(value)
     if (!initialized || saving) return
     const payload = { ...value, openAiKey: undefined }
@@ -162,7 +165,7 @@ if (browser) {
   })
 
   // Load server settings and merge (keeping local API key)
-  fetch('/api/settings')
+  fetch('/api/settings', { signal: controller.signal })
     .then((res) => res.ok ? res.json() : null)
     .then((data) => {
       if (data?.settings) {
@@ -183,6 +186,11 @@ if (browser) {
     .finally(() => {
       initialized = true
     })
+
+  return () => {
+    controller.abort()
+    unsubscribe()
+  }
 }
 
 export const setSettings = (patch: Partial<SettingsState>) =>

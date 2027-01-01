@@ -1,6 +1,7 @@
 import { ensureSessionUser } from '$lib/server/db'
 
-// Set the cookie on the page response so a first visit cannot create parallel anonymous sessions across the dashboard, planner and builder.
+// This response establishes the session before mounted components make API calls.
+// On client-only routes the cookie arrives with the layout data, after the HTML.
 export const load = ({ cookies, setHeaders }) => {
   const session = ensureSessionUser(cookies.get('kb_session'))
   cookies.set('kb_session', session.token, {
