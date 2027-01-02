@@ -13,9 +13,6 @@ export type ApiUser = {
 
 export type ApiAuthResult = { user: ApiUser } | { response: Response }
 
-export const hasOwn = (value: unknown, key: string) =>
-  !!value && typeof value === 'object' && Object.prototype.hasOwnProperty.call(value, key)
-
 export const isSafeClientId = (value: string) => /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value)
 
 export const clientIdFromBody = (value: unknown) => {
@@ -83,8 +80,6 @@ export const authorizeApiRequest = (request: Request): ApiAuthResult => {
   }
 }
 
-export const readJsonBody = async (request: Request) => request.json().catch(() => ({}))
-
 export const safeParseJson = <T = any>(value: unknown, fallback: T): T => {
   if (value === null || value === undefined || value === '') return fallback
   if (typeof value !== 'string') return value as T
@@ -138,7 +133,7 @@ export const toInteger = (value: unknown): number | null => {
 export const limitParam = (value: string | null, fallback: number, max: number) => {
   const parsed = Number(value)
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback
-  return Math.min(Math.trunc(parsed), max)
+  return Math.max(1,Math.min(Math.trunc(parsed), max))
 }
 
 export const offsetParam = (value: string | null) => {

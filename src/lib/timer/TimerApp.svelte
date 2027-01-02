@@ -121,6 +121,7 @@ import '$lib/timer/mobile-workout.css'
           source: item.source,
           updatedAt: item.updatedAt ?? Date.now(),
           pending: item.pending === true,
+          expectedUpdatedAt: item.expectedUpdatedAt,
           isTemplate: item.isTemplate === true
         }))
         .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
@@ -182,7 +183,7 @@ import '$lib/timer/mobile-workout.css'
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        id: entry.id, expectedUserId: userId, name: entry.name,
+        id: entry.id, expectedUserId: userId, expectedUpdatedAt: entry.expectedUpdatedAt, name: entry.name,
         description: planObject?.description ?? '', yaml_source: entry.source
       })
     })
@@ -2030,6 +2031,7 @@ Rules:
       name: normalizedName,
       source: editorSource,
       updatedAt: now,
+      expectedUpdatedAt: selected?.id === id ? (selected.pending ? selected.expectedUpdatedAt : selected.updatedAt) : undefined,
       pending: true
     }
     savedWorkouts = [entry, ...savedWorkouts.filter(item => item.id !== id)]

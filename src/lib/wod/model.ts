@@ -250,7 +250,7 @@ export type CalendarEntry = {
 }
 export type History = {
   completed: Session[], planned: CalendarEntry[], now: number,
-  omitPlan?: string, completedRevision?: string
+  omitPlan?: string, completedRevision?: string, dateFor?: (ms:number)=>string
 }
 
 // One station may expand to a side pair or several rungs of a time ladder.

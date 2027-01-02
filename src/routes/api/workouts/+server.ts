@@ -70,8 +70,10 @@ export const POST = async ({ request, cookies }) => {
   const planJson = parsePlanJson(yamlSource)
 
   const existing = db
-    .prepare('SELECT owner_id, is_template FROM workouts WHERE id = ?')
-    .get(workoutId) as { owner_id: string | null; is_template: number } | undefined
+    .prepare('SELECT owner_id, is_template, updated_at FROM workouts WHERE id = ?')
+    .get(workoutId) as { owner_id: string | null; is_template: number; updated_at: number } | undefined
+  if (body.expectedUpdatedAt !== undefined && existing?.updated_at !== body.expectedUpdatedAt)
+    return json({error:'Workout changed. Reopen it or save a separate copy.'},{status:409})
   if (existing) {
     if (existing.is_template) {
       return json({ error: 'Template workouts cannot be modified' }, { status: 403 })
@@ -93,7 +95,7 @@ export const POST = async ({ request, cookies }) => {
       description ?? '',
       yamlSource,
       planJson ? JSON.stringify(planJson) : null,
-      now,
+      Math.max(now,existing.updated_at+1),
       workoutId,
       session.userId
     )

@@ -4,7 +4,6 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { libraryTemplates } from '$lib/timer/library/index.js'
 import YAML from 'yaml'
-import { defaultInsightsPrompt } from '$lib/ai/prompts'
 
 let db: Database.Database | null = null
 
@@ -107,6 +106,16 @@ const initDb = () => {
   migrateSharedWorkoutInvites()
   migrateProgramming()
   migrateApiTokens()
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS api_replays (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      operation TEXT NOT NULL, replay_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
+      result TEXT NOT NULL, expires_at INTEGER NOT NULL,
+      PRIMARY KEY(user_id, operation, replay_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_replay_expiry ON api_replays(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_completed_training_date ON completed_workouts(user_id, COALESCE(started_at, finished_at, created_at) DESC, id DESC);
+  `)
   seedTemplates()
 }
 
@@ -308,34 +317,6 @@ const migrateApiTokens = () => {
     CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens(token_hash);
   `)
 }
-
-const defaultSettings = () => ({
-  theme: 'dark',
-  aiInsightsPrompt: defaultInsightsPrompt,
-  timer: {
-    ttsEnabled: false,
-    enableMetronome: false,
-    notificationsEnabled: false,
-    audioEnabled: true,
-    openAiVoice: 'alloy',
-    enableOverlayBigPictureFullscreen: false,
-    skipDelaySeconds: 0
-  },
-  counter: {
-    lowFpsMode: false,
-    voiceEnabled: false,
-    debugOverlay: false,
-    voiceSelected: 'alloy',
-    swingApexHeight: 0.4,
-    swingResetHeight: -0.1,
-    swingHingeExit: 150,
-    swingMinRepMs: 400,
-    lockoutLowBand: 0.25,
-    lockoutHeadThresh: 0.5,
-    lockoutHoldMs: 75,
-    lockoutMinRepMs: 400
-  }
-})
 
 const hashPassword = (password: string, salt: string) => {
   const derived = crypto.scryptSync(password, salt, 64)
@@ -594,28 +575,6 @@ const seedTemplates = () => {
       console.warn('Failed to seed template', template?.id, err)
     }
   })
-}
-
-export const getSettingsForUser = (userId: string) => {
-  const row = getDb()
-    .prepare('SELECT data FROM settings WHERE user_id = ?')
-    .get(userId) as { data: string } | undefined
-  if (!row) return defaultSettings()
-  try {
-    return { ...defaultSettings(), ...JSON.parse(row.data) }
-  } catch {
-    return defaultSettings()
-  }
-}
-
-export const saveSettingsForUser = (userId: string, data: any) => {
-  const db = getDb()
-  const payload = JSON.stringify(data ?? defaultSettings())
-  db.prepare(
-    `INSERT INTO settings (user_id, data, updated_at)
-     VALUES (?, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
-  ).run(userId, payload, Date.now())
 }
 
 export const serializePlanned = (row: any) => ({

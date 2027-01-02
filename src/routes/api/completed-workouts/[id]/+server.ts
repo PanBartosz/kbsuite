@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit'
 import { ensureSessionUser, getDb } from '$lib/server/db'
-import { insertCompletedSetRows, readPrescription } from '$lib/server/api-v1'
+import { completedSetsForWorkout, insertCompletedSetRows, readPrescription } from '$lib/server/api-v1'
+import { sessionVersion } from '$lib/server/v1/history'
 import { computeCompletedProgramMetrics } from '$lib/programming/metrics'
 import { syncProgramWorkoutCompletion } from '$lib/server/programming'
 
@@ -66,12 +67,16 @@ export const PUT = async ({ params, request, cookies }) => {
   if (!id) return json({ ok: false }, { status: 400 })
 
   const db = getDb()
+  const body = await request.json().catch(() => null)
+  if (!body) return json({error:'Invalid JSON'},{status:400})
   const owner = db
-    .prepare('SELECT id, planned_workout_id FROM completed_workouts WHERE id = ? AND user_id = ?')
+    .prepare('SELECT * FROM completed_workouts WHERE id = ? AND user_id = ?')
     .get(id, session.userId) as { id: string; planned_workout_id?: string | null } | undefined
   if (!owner) return json({ error: 'Not found' }, { status: 404 })
 
-  const body = await request.json().catch(() => ({}))
+  if (body.expectedVersion && body.expectedVersion !== sessionVersion(owner, completedSetsForWorkout(id))) {
+    return json({ error:'Session changed. Reload the latest result before editing.' }, {status:409})
+  }
   const { title, entries, startedAt, finishedAt, durationSeconds, notes, rpe, tags } = body ?? {}
   const entriesProvided =
     body && typeof body === 'object' && Object.prototype.hasOwnProperty.call(body as any, 'entries')
@@ -122,7 +127,7 @@ export const PUT = async ({ params, request, cookies }) => {
     .all(id)
   return json({
     ok: true,
-    item: workout ? { ...workout, tags: safeParseTags(workout.tags),
+    item: workout ? { ...workout, etag:sessionVersion(workout,sets as any[]), tags: safeParseTags(workout.tags),
       sets: sets.map(({ prescription_json, ...set }: any) => ({ ...set, ...readPrescription(prescription_json) })) } : null
   })
 }

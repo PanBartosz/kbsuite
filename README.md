@@ -19,6 +19,12 @@ The server creates the SQLite database and heart-rate attachments under `data/`.
 KB_SUITE_DATA_DIR="$(mktemp -d)" npm run dev
 ```
 
+## Use the API
+
+The [API and CLI guide](docs/api.md) covers profile imports, WOD previews, editing, scheduling, sharing, history transfers, heart-rate files and settings. Public discovery lives at `/api/v1` and `/api/v1/openapi.json`. All account operations use the existing Bearer token from **Account → API tokens**.
+
+Set `KB_URL` to the installation URL and `KB_TOKEN` to your token. Run `npm run --silent kb -- me` to verify the account. Run `node scripts/kb.mjs --help` for the available commands.
+
 ## Build a WOD
 
 Open **WOD** or choose a date in **Planner → Build WOD**. Enter the available singles and pairs, choose a progression and check the suggested movements. You can start with bodyweight only. Individual working loads, limits, preferred movements and old exercise names belong in **Profile → Exercises**.
@@ -45,7 +51,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Browser tests use the production build. Set `KB_BROWSER_PORT` to a free port if another preview is running on 4173. The test server uses a temporary data directory.
+Browser tests use the production build. Set `KB_BROWSER_PORT` to a free port if another preview is running on 4173. The test server uses a temporary data directory. After building, `npm run test:api` runs the HTTP contract and CLI tests alone, without launching Chromium.
 
 To repeat the CI checks against a running **disposable** container bound to `127.0.0.1:4180`, use the commands below. Both checks write data. Leave the training volume detached. With `KB_BROWSER_EXTERNAL=1`, Playwright connects directly to the container and never starts a local preview.
 

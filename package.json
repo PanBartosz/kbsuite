@@ -11,6 +11,8 @@
 		"check": "svelte-kit sync && tsc -p src/service-worker/tsconfig.json --noEmit && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test": "node scripts/test.mjs",
+		"kb": "node scripts/kb.mjs",
+		"test:api": "playwright test tests/browser/api.spec.js",
 		"evaluate:wod": "node scripts/test.mjs --wod-evaluation",
 		"evaluate:loads": "node scripts/test.mjs --load-evaluation",
 		"evaluate:edits": "node scripts/test.mjs --edit-evaluation",

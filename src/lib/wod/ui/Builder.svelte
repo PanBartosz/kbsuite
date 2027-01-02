@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte'
   import ActionMenu from '$lib/components/ActionMenu.svelte'
   import SharePlanModal from '$lib/components/SharePlanModal.svelte'
+  import { publishSheet } from '$lib/wod/publish'
   import { validateWorkout } from '$lib/timer/lib/validateWorkout'
   import { stageWorkout } from '$lib/timer/lib/sessionPlan'
   import { withoutLoads } from '$lib/timer/lib/workoutLoads'
@@ -103,9 +104,7 @@
   }
 
   function publish(draft: Draft, clear = false, store = true) {
-    const checked = checkSheet(draft.sheet, rules)
-    const compiled = compile(checked, rules)
-    if (!validateWorkout(compiled)) throw new Error('Review the timer plan before continuing.')
+    const {sheet:checked} = publishSheet(draft.sheet, rules)
     if (clear) { undo = []; redo = [] }
     else if (current) { undo = [...undo.slice(-29),current]; redo = [] }
     refreshAvailable = false
@@ -205,7 +204,16 @@
   }
   onMount(() => {
     void initialize()
-    return () => { disposed = true; clearTimeout(confirmationTimer) }
+    const checkProfile=async()=>{
+      if(!initialized || busy || disposed)return
+      try {
+        const {identity:latest}=await getProfile()
+        if(!disposed && (latest.userId!==identity.userId || latest.revision!==identity.revision))
+          notice='Training profile changed. Your draft is unchanged. Reload to review the new profile.'
+      } catch { /* the local draft is still usable offline */ }
+    }
+    window.addEventListener('focus',checkProfile)
+    return () => { window.removeEventListener('focus',checkProfile); disposed = true; clearTimeout(confirmationTimer) }
   })
 
   async function applyProfile(profile: Athlete, keep: boolean) {

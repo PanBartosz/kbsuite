@@ -3,7 +3,7 @@
 	import '../app.css';
 	import SettingsModal from '$lib/components/SettingsModal.svelte';
 	import ToastStack from '$lib/components/ToastStack.svelte';
-	import { openSettingsModal, startSettingsSync } from '$lib/stores/settings';
+	import { openSettingsModal, startSettingsSync, preferenceConflict } from '$lib/stores/settings';
 	import { completedEntries } from '$lib/stats/circuit';
 	import WorkoutSummaryModal from '$lib/stats/WorkoutSummaryModal.svelte';
 	import { loadPendingCount, shares } from '$lib/stores/shares';
@@ -48,7 +48,7 @@
 		summarySaveError = '';
 	};
 
-	onMount(startSettingsSync);
+	onMount(()=>startSettingsSync(page.data.sessionUserId));
 
 	onMount(() => {
 		const outside = (event: PointerEvent) => {
@@ -164,7 +164,14 @@
 	</nav>
 	</header>
 
-	<main class="page">{@render children()}</main>
+	{#if $preferenceConflict}
+    <aside class="preference-conflict" role="status">
+      <span>Preferences changed in both places ({$preferenceConflict.fields.join(', ')}).</span>
+      <button onclick={()=> $preferenceConflict?.choose(false)}>Use account</button>
+      <button onclick={()=> $preferenceConflict?.choose(true)}>Keep device</button>
+    </aside>
+  {/if}
+  <main class="page">{@render children()}</main>
 	<SettingsModal />
 	<WorkoutSummaryModal
 		open={$summaryModalOpen}
@@ -178,6 +185,7 @@
 </div>
 
 <style>
+  .preference-conflict { display:flex; flex-wrap:wrap; gap:.6rem; padding:.75rem; align-items:center; background:var(--color-surface-2); }
   .app-shell { min-height: 100vh; }
   .topbar {
     display: flex;

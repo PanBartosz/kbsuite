@@ -2,6 +2,7 @@ import { sampleHeartRate, type HrSample } from '../hr/samples'
 import AdmZip from 'adm-zip'
 import FitParser from 'fit-file-parser'
 import fs from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 const dataDir = process.env.KB_SUITE_DATA_DIR
@@ -87,6 +88,16 @@ export const readHrMetadataBatch = async (ids: string[]) => {
     }
   }))
   return results
+}
+
+// A manual import must never adopt the files of a deleted session.
+export const hasHrDirectory=(id:string)=>candidateDirs(id).some(dir=>existsSync(dir))
+
+export async function readOriginalHr(id:string,name:string|null=null) {
+  const {dir,files}=await resolveAttachmentDir(id)
+  const filename=name??files[0]
+  if(!filename||!files.includes(filename))return null
+  return {filename,bytes:await fs.readFile(path.join(dir,filename))}
 }
 
 export const readHrAttachment = async (
@@ -185,6 +196,7 @@ export const saveHrAttachment = async (completedWorkoutId: string, file: File) =
             entry.entryName.toLowerCase().endsWith('.tcx'))
       )
     if (!fitEntry) throw new Error('No FIT/TCX inside zip')
+    if(fitEntry.header.size>32*1024*1024)throw new Error('Uncompressed HR file exceeds 32 MiB')
     chosenName = safeFilename(path.basename(fitEntry.entryName))
     buffer = Buffer.from(fitEntry.getData())
   }

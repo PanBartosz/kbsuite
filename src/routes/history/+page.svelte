@@ -27,6 +27,7 @@
 
   type CompletedWorkout = {
     id: string
+    etag?: string
     workout_id?: string | null
     has_wod?: boolean
     title?: string
@@ -1393,12 +1394,12 @@
 	      const res = await fetch(`/api/completed-workouts/${id}`, {
 	        method: 'PUT',
 	        headers: { 'Content-Type': 'application/json' },
-	        body: JSON.stringify({ notes: value })
+	        body: JSON.stringify({ notes: value, expectedVersion:items.find(it=>it.id===id)?.etag })
 	      })
 	      const data = await res.json().catch(() => ({}))
 	      if (!res.ok) throw new Error(data?.error ?? 'Failed to save notes')
 
-	      items = items.map((it) => (it.id === id ? { ...it, notes: value } : it))
+	      items = items.map((it) => (it.id === id ? { ...it, notes: value, etag:data.item?.etag } : it))
 	      if (editingId === id) editNotes = value
 	      if (notesModalWorkoutId === id) {
 	        notesModalValue = value
@@ -1497,6 +1498,7 @@
         body: JSON.stringify({
           title: editTitle,
           entries: editSets,
+          expectedVersion:items.find(it=>it.id===id)?.etag,
           startedAt: editStartedAt ? Date.parse(editStartedAt) : null,
           finishedAt: editFinishedAt ? Date.parse(editFinishedAt) : null,
           durationSeconds:
@@ -1516,6 +1518,7 @@
               ...it,
               title: editTitle,
               sets: editSets,
+              etag:data.item?.etag,
               started_at: editStartedAt ? Date.parse(editStartedAt) : it.started_at,
               finished_at: editFinishedAt ? Date.parse(editFinishedAt) : it.finished_at,
               duration_s:

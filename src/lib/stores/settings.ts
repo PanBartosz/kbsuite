@@ -1,32 +1,13 @@
 import type { PicturePreferences } from '$lib/bigpicture/preferences'
-import { defaultCounter } from '$lib/counter/exercises/settings'
+import { preferenceDefaults, themes } from './preferenceDefaults'
 import { browser } from '$app/env'
-import { writable } from 'svelte/store'
+import { get, writable } from 'svelte/store'
 import { defaultInsightsPrompt } from '$lib/ai/prompts'
 import { defaultNotesTemplates, type NotesTemplate } from '$lib/notes/templates'
 
-export type ThemeOption = 'dark' | 'light' | 'vibrant' | 'neon' | 'midnight' | 'sand'
-
-interface SettingsState {
-  theme: ThemeOption
-  openAiKey: string
-  aiInsightsPrompt: string
-  editor: {
-    vimMode: boolean
-    notesTemplates: NotesTemplate[]
-  }
-  timer: PicturePreferences & {
-    ttsEnabled: boolean
-    enableMetronome: boolean
-    notificationsEnabled: boolean
-    audioEnabled: boolean
-    openAiVoice: string
-    autoOpenSummaryOnComplete: boolean
-    skipDelaySeconds: number
-    enableOverlayBigPictureFullscreen: boolean
-  }
-  counter: typeof defaultCounter
-}
+export type ThemeOption = (typeof themes)[number]
+type Synced = ReturnType<typeof preferenceDefaults> & { timer: PicturePreferences }
+type SettingsState = Synced & { openAiKey: string }
 
 const themeKey = 'gs_ai_timer_theme'
 const apiKeyKey = 'gs_ai_timer_openai_key'
@@ -47,28 +28,13 @@ const defaultTheme = (): ThemeOption => {
   return 'dark'
 }
 
-const defaultState = (): SettingsState => ({
-  theme: 'dark',
-  openAiKey: '',
-  aiInsightsPrompt: defaultInsightsPrompt,
-  editor: { vimMode: false, notesTemplates: defaultNotesTemplates() },
-  timer: { ttsEnabled: false, enableMetronome: false, notificationsEnabled: false, audioEnabled: true, openAiVoice: 'alloy', autoOpenSummaryOnComplete: true, skipDelaySeconds: 0, enableOverlayBigPictureFullscreen: false },
-  counter: { ...defaultCounter }
-})
+const defaultState = (): SettingsState => ({ ...preferenceDefaults(), openAiKey: '' })
 
 const loadSettings = (): SettingsState => {
   if (!browser) return defaultState()
   try {
     const storedTheme = window.localStorage.getItem(themeKey)
-    const theme =
-      storedTheme === 'light' ||
-      storedTheme === 'dark' ||
-      storedTheme === 'vibrant' ||
-      storedTheme === 'neon' ||
-      storedTheme === 'midnight' ||
-      storedTheme === 'sand'
-        ? storedTheme
-        : defaultTheme()
+    const theme = themes.find((value) => value === storedTheme) ?? defaultTheme()
     const openAiKey = window.localStorage.getItem(apiKeyKey) ?? ''
     const aiInsightsPrompt =
       window.localStorage.getItem(aiInsightsKey) ??
@@ -120,9 +86,55 @@ const loadSettings = (): SettingsState => {
 
 export const settings = writable<SettingsState>(loadSettings())
 
+const shared = ({ openAiKey, ...rest }: SettingsState): Synced => rest
+export const preferenceConflict = writable<{ fields: string[]; choose: (device: boolean) => void } | null>(
+  null
+)
+
+function reconcile(base: Synced, device: Synced, account: Synced, keepDevice = true) {
+  const fields: string[] = []
+  const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  function merge(old: any, local: any, remote: any, path: string): any {
+    if (equal(local, old)) return remote
+    if (equal(remote, old) || equal(local, remote)) return local
+    if (old && typeof old === 'object' && !Array.isArray(old)) {
+      const keys = new Set([...Object.keys(old), ...Object.keys(local), ...Object.keys(remote)])
+      return Object.fromEntries(
+        [...keys].map((k) => [k, merge(old[k], local[k], remote[k], path ? path + '.' + k : k)])
+      )
+    }
+    fields.push(path)
+    return keepDevice ? local : remote
+  }
+  return { merged: merge(base, device, account, '') as Synced, fields }
+}
+
 // Client-only pages load the root layout's session in parallel with JS imports.
 // Wait for the layout to mount before any request that can issue a guest cookie.
-export function startSettingsSync() {
+export function startSettingsSync(userId: string) {
+  const key = 'kb-preferences/' + userId
+  let base = shared(defaultState())
+  let etag: string | null = null
+  let applying = false,
+    reading = false,
+    conflict = false
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
+    const previous = localStorage.getItem('kb-preferences-owner')
+    if (saved?.base) base = saved.base
+    if (previous && previous !== userId)
+      settings.update((s) => ({ ...defaultState(), ...saved?.device, openAiKey: s.openAiKey }))
+    localStorage.setItem('kb-preferences-owner', userId)
+  } catch {
+    /* local-only storage may be disabled */
+  }
+  function remember() {
+    try {
+      localStorage.setItem(key, JSON.stringify({ base, device: shared(get(settings)) }))
+    } catch {
+      /* optional cache */
+    }
+  }
   let initialized = false
   let saving = false
   let pending: SettingsState | undefined
@@ -150,58 +162,114 @@ export function startSettingsSync() {
     }
   }
 
-  // Keep the latest choice when layouts are saved in quick succession.
-  const flush = async () => {
-    if (saving || !pending || controller.signal.aborted) return
-    saving = true
+  function apply(remote: Synced) {
+    applying = true
+    settings.update((s) => ({ ...remote, openAiKey: s.openAiKey }))
+    applying = false
+    remember()
+  }
+
+  async function refresh() {
+    if (saving || reading || conflict || controller.signal.aborted) return
+    if (initialized && (document.querySelector('.timer-panel.in-session') || get(settingsModalOpen))) return
+    reading = true
     try {
-      while (pending && !controller.signal.aborted) {
-        const payload = { ...pending, openAiKey: undefined }
-        pending = undefined
-        await fetch('/api/settings', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ settings: payload })
-        }).catch((err) => console.warn('Failed to persist settings to API', err))
+      const response = await fetch('/api/settings', { signal: controller.signal, cache: 'no-store' })
+      const data = response.ok ? await response.json() : null
+      if (!data || (data.userId && data.userId !== userId) || controller.signal.aborted) return
+      // Older servers can return an empty object for a new account. A successful
+      // empty read still allows the first save. A failed read must stay pending.
+      if (!data.settings) {
+        initialized = true
+        return
       }
+      const remote = shared({ ...defaultState(), ...data.settings })
+      const prior = base
+      const local = shared(get(settings))
+      const { merged, fields } = reconcile(prior, local, remote)
+      initialized = true
+      etag = response.headers.get('etag')
+      if (fields.length && data.saved !== false) {
+        conflict = true
+        preferenceConflict.set({
+          fields,
+          choose(device) {
+            const choice = reconcile(prior, shared(get(settings)), remote, device).merged
+            conflict = false
+            preferenceConflict.set(null)
+            base = remote
+            apply(choice)
+            pending = get(settings)
+            void flush()
+          }
+        })
+        return
+      }
+      base = remote
+      apply(merged)
+      if (pending) pending = get(settings)
+    } catch {
+      /* keep local changes for the next focus */
     } finally {
-      saving = false
+      reading = false
+      if (!conflict && pending) void flush()
     }
   }
 
+  // Serialize saves and reconcile with the newest account version after a competing write.
+  async function flush() {
+    if (!initialized || saving || reading || conflict || !pending || controller.signal.aborted) return
+    saving = true
+    let stale = false
+    try {
+      while (pending && !controller.signal.aborted) {
+        const payload = shared(pending)
+        pending = undefined
+        const res = await fetch('/api/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', ...(etag ? { 'If-Match': etag } : {}) },
+          body: JSON.stringify({ settings: payload, userId }),
+          signal: controller.signal
+        })
+        if (!res.ok) {
+          pending = get(settings)
+          stale = res.status === 412
+          break
+        }
+        base = payload
+        etag = res.headers.get('etag')
+        remember()
+      }
+    } catch {
+      pending = get(settings)
+    } finally {
+      saving = false
+      if (stale) {
+        initialized = false
+        void refresh()
+      }
+    }
+  }
+  let first = true
   const unsubscribe = settings.subscribe((value) => {
     persistLocal(value)
-    if (!initialized) return
+    if (first) {
+      first = false
+      return
+    }
+    if (applying) return
     pending = value
-    void flush()
+    remember()
+    if (initialized) void flush()
+    else void refresh()
   })
-
-  // Load server settings and merge (keeping local API key)
-  fetch('/api/settings', { signal: controller.signal })
-    .then((res) => res.ok ? res.json() : null)
-    .then((data) => {
-      if (data?.settings) {
-        settings.update((current) => {
-          const server = data.settings ?? {}
-          return {
-            ...server,
-            ...current,
-            editor: { ...(server.editor ?? {}), ...(current.editor ?? {}) },
-            timer: { ...(server.timer ?? {}), ...(current.timer ?? {}) },
-            counter: { ...(server.counter ?? {}), ...(current.counter ?? {}) },
-            openAiKey: current.openAiKey // keep local only
-          }
-        })
-      }
-    })
-    .catch(() => {})
-    .finally(() => {
-      initialized = true
-    })
-
+  window.addEventListener('focus', refresh)
+  void refresh()
   return () => {
     controller.abort()
     unsubscribe()
+    window.removeEventListener('focus', refresh)
+    preferenceConflict.set(null)
   }
 }
 

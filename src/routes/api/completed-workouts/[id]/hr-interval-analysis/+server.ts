@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit'
 import { ensureSessionUser, getDb } from '$lib/server/db'
 
 const COOKIE_NAME = 'kb_session'
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+import {isSafeClientId} from '$lib/server/api-v1'
 
 const withSession = (cookies: any) => {
   const session = ensureSessionUser(cookies.get(COOKIE_NAME))
@@ -28,7 +28,7 @@ export const GET = async ({ params, cookies }) => {
   const session = withSession(cookies)
   const id = params.id
   if (!id) return json({ analysis: null, error: 'Missing id' }, { status: 400 })
-  if (!UUID_RE.test(id)) return json({ analysis: null, error: 'Invalid id' }, { status: 400 })
+  if (!isSafeClientId(id)) return json({ analysis: null, error: 'Invalid id' }, { status: 400 })
   if (!assertOwnsCompletedWorkout(session.userId, id)) {
     return json({ analysis: null, error: 'Not found' }, { status: 404 })
   }
@@ -70,7 +70,7 @@ export const POST = async ({ params, cookies, request }) => {
   const session = withSession(cookies)
   const id = params.id
   if (!id) return json({ ok: false, error: 'Missing id' }, { status: 400 })
-  if (!UUID_RE.test(id)) return json({ ok: false, error: 'Invalid id' }, { status: 400 })
+  if (!isSafeClientId(id)) return json({ ok: false, error: 'Invalid id' }, { status: 400 })
   if (!assertOwnsCompletedWorkout(session.userId, id)) {
     return json({ ok: false, error: 'Not found' }, { status: 404 })
   }
@@ -104,4 +104,3 @@ export const POST = async ({ params, cookies, request }) => {
 
   return json({ ok: true, updatedAt: now })
 }
-

@@ -22,6 +22,7 @@
 
   type Planned = {
     id: string
+    updated_at?: number
     planned_for: number
     title: string
     yaml_source: string
@@ -42,6 +43,7 @@
   let editSaving = $state(false)
   let editError = $state('')
   let workoutChosen = $state(false)
+  let editVersion = $state<number>()
   let editId: string | null = $state(null)
   let editTitle = $state('')
   let editDate = $state('')
@@ -201,6 +203,7 @@
     workoutChosen = false
     editError = ''
     editId = null
+    editVersion = undefined
     editTitle = ''
     editYaml = defaultPlanSource
     editNotes = ''
@@ -250,6 +253,7 @@
     workoutChosen = true
     editError = ''
     editId = plan.id
+    editVersion = plan.updated_at
     editTitle = plan.title ?? ''
     editYaml = plan.yaml_source ?? ''
     editNotes = plan.notes ?? ''
@@ -272,7 +276,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: editId,
+          id: editId, expectedUpdatedAt: editVersion,
           title: editTitle,
           plannedFor,
           yaml_source: editYaml,

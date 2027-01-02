@@ -1,3 +1,4 @@
+import { calendarHint } from '$lib/server/v1/training'
 import { json } from '@sveltejs/kit'
 import { ensureSessionUser, getDb, serializePlanned } from '$lib/server/db'
 import crypto from 'node:crypto'
@@ -51,7 +52,7 @@ export const GET = async ({ cookies, url }) => {
   if (start && end) {
     rows = db
       .prepare(
-        'SELECT * FROM planned_workouts WHERE user_id = ? AND planned_for BETWEEN ? AND ? ORDER BY planned_for ASC'
+        'SELECT * FROM planned_workouts WHERE user_id = ? AND planned_for BETWEEN ? AND ? ORDER BY planned_for ASC, id'
       )
       .all(session.userId, start, end)
   } else {
@@ -61,15 +62,7 @@ export const GET = async ({ cookies, url }) => {
   }
   if (url.searchParams.get('training') === '1') {
     // Movement hints are enough for scheduling. Keep private notes and full sources out.
-    const hint = (s: any) => ({ label: s?.label, movementId: s?.movementId })
-    const items = rows.map(row => {
-      const { id, planned_for, title, plan_json } = serializePlanned(row)
-      const rounds = Array.isArray(plan_json?.rounds) ? plan_json.rounds.map((r: any) => ({
-        sets: Array.isArray(r?.sets) ? r.sets.flatMap((s: any) =>
-          Array.isArray(s?.tasks) ? [...(s.movementId ? [hint(s)] : []), ...s.tasks.map(hint)] : [hint(s)]) : []
-      })) : []
-      return { id, title, planned_for, plan_json: { rounds } }
-    })
+    const items = rows.map(row=>calendarHint(serializePlanned(row)))
     return json({ items, userId: session.userId }, { headers: { 'cache-control':'private, no-store' } })
   }
   return json({ items: rows.map(serializePlanned) })

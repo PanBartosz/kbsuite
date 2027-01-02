@@ -53,13 +53,14 @@ API (server):
 External API (server):
 
 - V1 base path: `/api/v1/**`.
-- Auth: every v1 route requires `Authorization: Bearer <token>`.
+- Account data requires `Authorization: Bearer <token>`. The three discovery routes are public.
 - Tokens are generated per registered user from `/auth` and stored hashed in `api_tokens`.
 - Identity: generated tokens operate as the user who created them; revoked tokens stop working immediately.
 - Optional fallback: `KB_SUITE_API_TOKEN` with `KB_SUITE_API_USERNAME` or `KB_SUITE_API_USER_ID` is still supported for deployments that want a single configured token.
-- Discovery: `GET /api/v1/openapi.json` returns an authenticated OpenAPI document for agents and scripts.
-- V1 resources: `me`, `settings`, `workouts`, `planned-workouts`, `completed-workouts`, `completed-workouts/[id]/hr`, and `program-runs`.
-- Response shape: collection routes return `{ items, total? }`, item routes return `{ item }`, actions/deletes return `{ ok: true }`, and errors return `{ error }`.
+- `GET /api/v1` lists operations. `GET /api/v1/openapi.json` and `GET /api/v1/openapi` serve the OpenAPI contract. Both documents use the [operation list](src/lib/server/v1/registry.ts).
+- The [v1 handlers](src/lib/server/v1/) provide identity, preferences, WOD profiles, generation, editing, library, planned and completed workouts, invitations, programs, HR files and saved analyses. See the [API guide](docs/api.md).
+- The editor and server share the WOD engine, training history projection and final validation. API previews carry the context used to generate them. Saving a preview checks this context inside the same SQLite transaction that stores the selected YAML and the optional retry result.
+- Single-resource reads return an ETag for conditional edits. Errors contain `error`, `code`, `request_id` and optional field details. Server-side preferences exclude local provider keys.
 - Browser/UI routes under `/api/**` continue using the `kb_session` cookie and are intentionally separate from `/api/v1/**`.
 
 Shared UI/state:

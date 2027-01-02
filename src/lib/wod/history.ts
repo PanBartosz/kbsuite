@@ -2,7 +2,7 @@ import { dateStamp, localDate, mainRoles, type Role, type Athlete, type RangeChe
 import { sizes, standard } from './profile'
 
 const DAY = 86400000
-const dayOf = (time: number) => dateStamp(localDate(time)) / DAY
+
 const stamp = (s: Session) => s.started_at || s.finished_at || s.created_at || 0
 const clean = (s: string) => (typeof s === 'string' ? s : '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '')
   .replace(/\b\d+:\d+\b/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -279,6 +279,7 @@ export function analyse(athlete: Athlete, request: Request, history: History) {
   const p = rules.policy
   const lookup = labelsFor(rules, athlete)
   const filter = referenceFilter(rules)
+  const dayOf = (time:number) => dateStamp((history.dateFor ?? localDate)(time)) / DAY
   const today = dateStamp(request.day) / DAY
   const start = dateStamp(athlete.since) / DAY
   const schedule = rules.progressions.find(pr => pr.id === athlete.progression)!

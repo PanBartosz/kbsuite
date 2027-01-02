@@ -1,3 +1,5 @@
+import { trainingResults } from '$lib/server/v1/training'
+import { sessionVersion } from '$lib/server/v1/history'
 import { json } from '@sveltejs/kit'
 import { ensureSessionUser, getDb } from '$lib/server/db'
 import crypto from 'node:crypto'
@@ -42,6 +44,7 @@ const safeParseTags = (value: any): string[] => {
 
 const serializeCompleted = (row: any, sets: any[]) => ({
   id: row.id,
+  etag: sessionVersion(row,sets),
   ...(row.has_wod ? { has_wod: true } : {}),
   workout_id: row.workout_id ?? null,
   planned_workout_id: row.planned_workout_id ?? null,
@@ -80,38 +83,13 @@ export const GET = async ({ cookies, url }) => {
   const db = getDb()
   const training = url.searchParams.get('training') === '1'
   const until = Number(url.searchParams.get('until')) || Date.now()
-  const rows = (training
-    ? db.prepare(`SELECT id, planned_workout_id, title, started_at, finished_at, created_at, rpe
-                    FROM completed_workouts WHERE user_id = ?
-                   AND COALESCE(started_at, finished_at, created_at) <= ?
-                   ORDER BY COALESCE(started_at, finished_at, created_at) DESC, id LIMIT 1000`).all(session.userId, Math.min(until, Date.now()))
-    : db.prepare(`SELECT c.*, EXISTS(SELECT 1 FROM completed_wods WHERE completed_workout_id = c.id) AS has_wod
+  if (training) return trainingView(session.userId, trainingResults(session.userId, until))
+  const rows = db.prepare(`SELECT c.*, EXISTS(SELECT 1 FROM completed_wods WHERE completed_workout_id = c.id) AS has_wod
         FROM completed_workouts c WHERE c.user_id = ? ORDER BY c.created_at DESC LIMIT 200`)
-        .all(session.userId)) as any[]
-
-  if (!rows.length) return training
-    ? trainingView(session.userId, [])
-    : json({ items: [] })
-  const ids = rows.map((row) => row.id)
-  const placeholders = ids.map(() => '?').join(',')
-  if (training) {
-    // Training history travels on each date change. Only send fields used by the
-    // analysis, excluding rest windows, private notes and HR attachments.
-    const work = db.prepare(
-      `SELECT completed_workout_id, round_label, set_label, reps, weight, duration_s, rpe,
-        prescription_json, auto_filled FROM completed_sets
-        WHERE completed_workout_id IN (${placeholders}) AND (type IS NULL OR type = 'work')
-        ORDER BY completed_workout_id, position`
-    ).all(...ids) as { completed_workout_id:string, prescription_json:string | null, auto_filled:number }[]
-    const grouped = Map.groupBy(work, row => row.completed_workout_id)
-    const items = rows.map(row => ({
-      ...row,
-      sets: (grouped.get(row.id) ?? []).map(({ completed_workout_id, prescription_json, auto_filled, ...set }) => ({
-        ...set, ...readPrescription(prescription_json), auto_filled: !!auto_filled
-      }))
-    }))
-    return trainingView(session.userId, items)
-  }
+    .all(session.userId) as any[]
+  if (!rows.length) return json({items:[]})
+  const ids = rows.map(r=>r.id)
+  const placeholders = ids.map(()=>'?').join(',')
   const sets = db.prepare(
     `SELECT * FROM completed_sets WHERE completed_workout_id IN (${placeholders})
      ORDER BY completed_workout_id, position`

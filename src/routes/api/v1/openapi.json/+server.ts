@@ -1,3 +1,4 @@
+import {extendedApi} from '$lib/server/v1/openapi'
 import { json } from '@sveltejs/kit'
 
 const resourceList = (name: string, tag: string, schema: string) => ({
@@ -87,7 +88,7 @@ const openapi = {
   openapi: '3.1.0',
   info: {
     title: 'KB Suite External API',
-    version: '1.0.0',
+    version: '1.1.0',
     description: 'Bearer-token API for trusted agents, scripts, and local integrations. Generate per-user tokens from the Account page.'
   },
   paths: {
@@ -561,4 +562,5 @@ const openapi = {
   }
 }
 
-export const GET = async () => json(openapi)
+const document=extendedApi(openapi)
+export const GET = async () => json(document)
