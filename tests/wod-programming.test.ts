@@ -891,3 +891,26 @@ test('adding the first main block previews a full warm-up and a matching purpose
   block(original,'prep').locked=true
   assert.deepEqual(block(previewAddition(c,original,'conditioning').sheet,'prep'),block(original,'prep'))
 })
+
+test('band preferences match overhead work and respect today’s equipment, exclusions and practice time',()=>{
+  const preferred = ['band-pass-through','band-behind-back']
+  const person=readProfile({...base,equipment:['band'],preferred:[...base.preferred,...preferred]})
+  const request = {focus:'oalc',format:'minutes'}
+  const c = setup(request,person)
+  const sheet = generate(c)
+  checkSheet(sheet,c.rules)
+  const prep = block(sheet,'prep')
+  const ids = prep.stations.map(s=>s.id)
+  for(const id of preferred) assert.ok(ids.includes(id),ids.join(', '))
+  assert.equal(ids.indexOf(preferred[0])+1,ids.indexOf(preferred[1]))
+  assert.ok(c.movements.get(ids.at(-1)!)!.rehearses?.includes('oalc'))
+  assert.equal(secondsIn(prep,c),c.rules.coaching!.warmupMinutes*60)
+  const back=ids.indexOf('band-behind-back')
+  assert.ok(alternatives(c,prep,back).some(m=>m.id==='band-pull-apart'))
+  for (const other of [setup({...request,rack:{singles:base.singles,pairs:base.pairs,equipment:[]}},person),
+    setup(request,{...person,excluded:preferred})]) {
+    const next=block(generate(other),'prep')
+    assert.ok(!next.stations.some(s=>preferred.includes(s.id)))
+  }
+  assert.deepEqual(person.equipment,['band'])
+})

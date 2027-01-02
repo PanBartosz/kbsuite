@@ -304,7 +304,12 @@ function warmup(flow: Flow): Block | undefined {
         ? choices.filter(m => wanted ? wanted.includes(m.id) : relevant.has(m.id)) : []
       const dedicated = choices.filter(m => range?.warmup?.includes(m.id))
       const aligned = choices.filter(m => m.patterns.some(t => patterns.includes(t)))
-      const pool = explicit.length ? explicit : dedicated.length ? dedicated : aligned.length ? aligned : choices
+      // Give one relevant favourite per stage a place without displacing the
+      // opening skill's primer or the reserved practice sets.
+      const priority = kind === 'prime' && i === 0 && explicit.length ? explicit : aligned
+      const preferred = (m: Movement) => c.athlete.preferred.includes(m.id)
+      const favourites = picked.some(preferred) ? [] : priority.filter(preferred)
+      const pool = [favourites, explicit, dedicated, aligned].find(group => group.length) ?? choices
       const m = direct ?? best(pool,candidate=>{
         const same = picked.some(other=>candidate.patterns.every(t=>other.patterns.includes(t)) ||
           other.patterns.every(t=>candidate.patterns.includes(t)))
@@ -315,10 +320,14 @@ function warmup(flow: Flow): Block | undefined {
   }
   select('prime',specific,primeCount)
   select('move',moves,count-specific.length)
-  // Group floor work around the change of phase, then return to standing.
+  // Keep the same equipment in hand across the two stages. Group floor
+  // drills together when the change of stage is free.
+  const shared = new Set(moves.flatMap(m => m.equipment).filter(item =>
+    specific.some(m => m.equipment.includes(item))))
+  const order = (m: Movement) => m.equipment.some(item=>shared.has(item)) ? 2 : Number(!!m.floor)
   const selection = [
-    ...moves.sort((a,b)=>Number(!!a.floor)-Number(!!b.floor)),
-    ...specific.sort((a,b)=>Number(!!b.floor)-Number(!!a.floor))
+    ...moves.sort((a,b)=>order(a)-order(b)),
+    ...specific.sort((a,b)=>order(b)-order(a))
   ]
   if (selection.length < 2) return
   // For a longer session repeat controlled movements before extending any

@@ -328,7 +328,7 @@ export function analyse(athlete: Athlete, request: Request, history: History) {
       if (!set || (set.type && set.type !== 'work')) continue
       const label = set.set_label ?? ''
       const w = set.prescription
-      if (w?.clock && (w.style === 'amrap' || w.style === 'task')) continue
+      if (w?.clock && (w.style === 'amrap' || w.style === 'task' || w.style === 'flow')) continue
       const { movement, confirmed, perBell, shared } = lookup(label, w?.movement, session.title, set.weight)
       const special = filter(set)
       if (!movement) {

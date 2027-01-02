@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, untrack } from 'svelte'
   import type { Pose } from '@tensorflow-models/pose-detection'
   import {
     exercise,
@@ -34,11 +34,12 @@
 
   interface Props {
     autoStart?: boolean;
+    cameraHidden?: boolean
     showControls?: boolean | undefined;
     showStats?: boolean | undefined;
   }
 
-  let { autoStart = false, showControls = undefined, showStats = undefined }: Props = $props();
+  let { autoStart = false, showControls = undefined, showStats = undefined, cameraHidden = false }: Props = $props();
 
   let videoEl = $state<HTMLVideoElement>()!
   let canvasEl = $state<HTMLCanvasElement>()!
@@ -614,7 +615,7 @@
   }
 
   const visibilityChanged = () => {
-    const nextVisible = document.visibilityState === 'visible'
+    const nextVisible = !cameraHidden && document.visibilityState === 'visible'
     if (!nextVisible) { suspendCapture(); return }
     visible = true
     if ($runState === 'running' && !stream && !cameraPreparing) {
@@ -625,6 +626,13 @@
     syncLoop()
   }
 
+  // The host can replace the preview with a drill list. Release the camera
+  // while it is hidden and prepare it during the transition to timed work.
+  $effect(() => {
+    if (!mounted) return
+    const show = !cameraHidden && document.visibilityState === 'visible'
+    if (show !== untrack(() => visible)) untrack(visibilityChanged)
+  })
   $effect(() => {
     if (mounted) syncLoop()
   })
@@ -639,7 +647,7 @@
 
   onMount(() => {
     mounted = true
-    visible = document.visibilityState === 'visible'
+    visible = !cameraHidden && document.visibilityState === 'visible'
     document.addEventListener('visibilitychange', visibilityChanged)
     window.addEventListener('pagehide', suspendCapture)
     window.addEventListener('pageshow', visibilityChanged)

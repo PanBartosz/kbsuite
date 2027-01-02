@@ -39,6 +39,11 @@
   })
   let observed = $derived(observedEquipment(review, rules))
   let availableKit = $derived([...new Set([...rules.movements.flatMap(m => m.equipment), ...draft.equipment])])
+  let bandDrills = $derived(rules.movements.filter(m => m.roles.includes('prep') && m.equipment.includes('band')))
+  function preferDrill(id: string, preferred: boolean) {
+    draft.preferred = draft.preferred.filter(other => other !== id)
+    if (preferred) draft.preferred.push(id)
+  }
   let rack = $derived.by(() => {
     try {
       const both = readSizes(pairs)
@@ -173,6 +178,19 @@
                 <label class="check"><input type="checkbox" value={gear} bind:group={draft.equipment}/>{names[gear] ?? gear}</label>
               {/each}
             </div>
+            {#if draft.equipment.includes('band') && bandDrills.length}
+              <p>Preferred warm-up drills with a light band</p>
+              <div class="line">
+                {#each bandDrills as m}
+                  <label class="check">
+                    <input type="checkbox" checked={draft.preferred.includes(m.id)} disabled={draft.excluded.includes(m.id)}
+                      onchange={e => preferDrill(m.id, e.currentTarget.checked)} />
+                    {m.name}{draft.excluded.includes(m.id) ? ' (excluded in Exercises)' : ''}
+                  </label>
+                {/each}
+              </div>
+              <p class="muted help">The warm-up favours these drills when they match the main lifts. Use Exercises to exclude a drill entirely.</p>
+            {/if}
           </fieldset>
         {/if}
         {#if rack.singles.length}

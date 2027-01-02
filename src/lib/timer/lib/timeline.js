@@ -120,6 +120,35 @@ const normalizeRepCounterScope = (value) => (value === 'all' ? 'all' : 'work')
 const normalizeBoolean = (value, defaultValue) =>
   value === true ? true : value === false ? false : defaultValue
 
+// A hold can be repeated via separate YAML entries or set.repetitions.
+// Count occurrences within each actual round, independently for each side.
+function labelCycle(phases, start, cycle, cycles) {
+  const sets = new Map()
+  for (let i = start; i < phases.length; i++) {
+    const phase = phases[i]
+    if (phase.type !== 'work') continue
+    const m = phase.metadata
+    const key = JSON.stringify([m.movementId ?? m.setLabel, m.side, m.step])
+    if (!sets.has(key)) sets.set(key, [])
+    sets.get(key).push(phase)
+  }
+  for (const group of sets.values()) {
+    group.forEach((phase, index) => {
+      // Keep structural labels available to displays without parsing user-provided exercise names.
+      phase.metadata.cycle = cycle + 1
+      phase.metadata.cycles = cycles
+      phase.metadata.setNumber = index + 1
+      phase.metadata.setCount = group.length
+      phase.label = [
+        phase.metadata.setLabel,
+        cycles > 1 && `Round ${cycle + 1}/${cycles}`,
+        phase.metadata.step && phase.metadata.steps && `Step ${phase.metadata.step}/${phase.metadata.steps}`,
+        group.length > 1 && `Set ${index + 1}/${group.length}`
+      ].filter(Boolean).join(' · ')
+    })
+  }
+}
+
 /*
   Build a flattened timeline of workout phases (work, rest, transition, round rest).
   Each phase describes duration, human-friendly label, and reference back to the source round/set.
@@ -156,6 +185,7 @@ export const buildTimeline = (plan) => {
     const roundRepetitions = repeatCount(round.repetitions)
 
     for (let roundRep = 0; roundRep < roundRepetitions; roundRep += 1) {
+      const start = phases.length
       round.sets.forEach((set, setIndex) => {
         const setId = set.id ?? `${roundId}-set-${setIndex + 1}`
         const setLabel = set.label ?? `Set ${setIndex + 1}`
@@ -188,11 +218,6 @@ export const buildTimeline = (plan) => {
         }
 
         for (let repIndex = 0; repIndex < repetitions; repIndex += 1) {
-          const repLabel =
-            repetitions > 1
-              ? `${setLabel} · Round ${roundRep + 1} · Rep ${repIndex + 1}/${repetitions}`
-              : `${setLabel} · Round ${roundRep + 1}`
-
           const repCounterEnabledWork =
             resolvedMode !== 'disabled' &&
             (enableRepCounter === 'all' || enableRepCounter === 'work')
@@ -202,7 +227,7 @@ export const buildTimeline = (plan) => {
               createPhase({
                 id: `phase-${phaseIndex++}`,
                 type: 'work',
-                label: repLabel,
+                label: setLabel,
                 duration: workSeconds,
                 roundIndex,
                 setIndex,
@@ -308,6 +333,7 @@ export const buildTimeline = (plan) => {
         }
       })
 
+      labelCycle(phases, start, roundRep, roundRepetitions)
       const roundRestSeconds = toSeconds(round.restAfterSeconds)
       const roundTransitionSeconds = roundTransition(round)
       const isLastRoundRepetition = roundRep === roundRepetitions - 1
@@ -364,4 +390,44 @@ export const computeTimelineDuration = (timeline) => {
     (total, phase) => total + (phase.durationSeconds ?? phase.duration ?? 0),
     0
   )
+}
+
+// Project a WOD onto a single clock per flow. Preserve the source phases for
+// the drill list and review. A countdown or a change of block stays separate.
+export function continuousTimeline(phases) {
+  const result = []
+  for (let i = 0; i < phases.length;) {
+    const first = phases[i]
+    const m = first.metadata
+    if (first.type !== 'work' || !m.goal || !m.formatId || !m.effort || m.style !== 'flow' ||
+        !['prep','mobility'].includes(m.role)) {
+      result.push(first)
+      i++
+      continue
+    }
+    let end = i + 1
+    while (end < phases.length && phases[end].roundIndex === first.roundIndex &&
+           phases[end].type !== 'roundTransition') end++
+    const block = phases.slice(i, end)
+    const drills = block.filter(p => p.type === 'work')
+    // Keep timed instructions, counting and structured tasks on their original clocks.
+    if (drills.length < 2 || block.some(p => p.announcements.length || p.metadata.repCounterEnabled) ||
+        drills.some(p => !p.metadata.movementId || p.metadata.tasks || p.metadata.targetRpm)) {
+      result.push(...block)
+    } else {
+      const label = m.role === 'prep' ? 'Warm-up' : 'Mobility'
+      result.push(createPhase({
+        id: 'flow-' + first.id, type: 'work', label, duration: computeTimelineDuration(block),
+        roundId: first.roundId, roundIndex: first.roundIndex, setId: null, setIndex: -1,
+        repetitionIndex: 0, repetitionCount: 1,
+        metadata: {
+          roundLabel: m.roundLabel, setLabel: label, role: m.role, style: m.style,
+          formatId: m.formatId, goal: m.goal, effort: m.effort, drills,
+          repCounterMode: 'disabled', repCounterEnabled: false, enableModeChanging: false
+        }
+      }))
+    }
+    i = end
+  }
+  return result.length === phases.length ? phases : result
 }

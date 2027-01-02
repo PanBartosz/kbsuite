@@ -1,10 +1,21 @@
 <script>
   import { handGuide, targetLabel } from '../lib/workoutTargets'
+  import Readout from '$lib/bigpicture/Readout.svelte'
+  import { repCount, effectiveMode } from '$lib/counter/stores/session'
+  import DrillList from './DrillList.svelte'
 
   /**
    * @typedef {Object} Props
+   * @property {import('$lib/bigpicture/preferences').BoardLayout | null} [board]
+   * @property {boolean} [showRibbon]
+   * @property {boolean} [hideCue]
+   * @property {boolean} [movementList]
+   * @property {() => void} [onOverview]
    * @property {() => void} [onToggleTimer]
    * @property {any} [activePhase]
+   * @property {any} [previewBlock]
+   * @property {any} [afterNext]
+   * @property {any} [drills]
    * @property {number} [phaseRemainingSeconds]
    * @property {number} [phaseRemainingMs]
    * @property {number} [phaseProgressPercent]
@@ -21,8 +32,16 @@
 
   /** @type {Props} */
   let {
+    board = null,
+    showRibbon = false,
+    hideCue = false,
+    movementList = false,
+    onOverview,
     onToggleTimer,
     activePhase = null,
+    previewBlock = null,
+    afterNext = null,
+    drills = null,
     phaseRemainingSeconds = 0,
     phaseRemainingMs,
     phaseProgressPercent = 0,
@@ -76,19 +95,43 @@
   }
 
   const work = $derived(activePhase?.type === 'work' ? activePhase.metadata : null)
-  const manual = $derived(Boolean(work?.goal && !work?.repCounterEnabled))
+  const between = $derived(!!board && !work)
+  const intervalLabel = $derived(!activePhase || work ? '' : activePhase.type === 'prep'
+    ? activePhase.label : ['rest','roundRest'].includes(activePhase.type) ? 'Rest' : 'Transition')
+  const previewSet = $derived(between && nextPhase?.type === 'work' && !activePhase.metadata.repCounterEnabled
+    ? nextPhase : null)
+  const manual = $derived(Boolean(drills || work?.goal && !work?.repCounterEnabled))
   const guide = $derived(handGuide(activePhase, phaseRemainingMs == null ? phaseRemainingSeconds : phaseRemainingMs / 1000))
   const goal = $derived(targetLabel(work))
+  const breakFirst = $derived(afterNext?.type === 'work' && afterNext.metadata.goal &&
+    ['roundRest','rest','transition','roundTransition'].includes(nextPhase?.type))
+
+  const following = $derived(nextPhase && ['roundRest','rest','transition','roundTransition'].includes(nextPhase.type) &&
+    afterNext?.type === 'work' ? afterNext : null)
+  const sameSet = $derived(following && following.metadata.setLabel === work?.setLabel &&
+    targetLabel(following.metadata) === goal && following.metadata.cycles > 1 &&
+    following.metadata.cycle !== work?.cycle)
 
   let currentPhaseType = $derived(isPaused
     ? 'paused'
     : activePhase?.type ?? 'idle')
 </script>
 
-<section class={['timer-display', { 'mobile-display': mobileWorkout }]} aria-label="Workout timer">
+{#snippet taskList()}
+  <ol class="task-list" aria-label="Movement order">
+    {#each work.tasks as task}
+      <li><span>{task.label}</span><strong>{work.movementId ? '×' + task.plannedReps : targetLabel(task)}</strong></li>
+    {/each}
+  </ol>
+{/snippet}
+
+<section class={['timer-display', { 'mobile-display': mobileWorkout, 'block-preview': previewBlock }]} aria-label="Workout timer">
+  {#if !board}
   <header class="timer-display__header">
     <span class="timer-display__phase-type">
-      {#if activePhase}
+      {#if previewBlock}
+        First block
+      {:else if activePhase}
         {labelForPhaseType(activePhase.type)}
       {:else}
         Timer Ready
@@ -98,8 +141,20 @@
       Remaining {formatClock(totalRemainingSeconds)}
     </span>
   </header>
+  {/if}
 
-  <div class={['timer-display__body', { 'with-inline': showInlineSlot, 'manual-work': manual }]}>
+  <div class={board ? 'bp-screen' : 'regular-screen'}>
+  <div class={board
+    ? ['bp-grid', {between, 'with-list':drills || movementList, 'counted-list':movementList && work?.repCounterEnabled}]
+    : ['timer-display__body', { 'with-inline': showInlineSlot, 'manual-work': manual, 'with-drills': drills,
+      'idle-camera':activePhase && !activePhase.metadata.repCounterEnabled }]}
+    data-layout={board} data-phase={activePhase?.type}>
+    {#if board}
+      <Readout layout={board} phase={activePhase} seconds={phaseRemainingMs / 1000}
+        {intervalLabel} {previewSet}
+        mode={$effectiveMode} count={$repCount}
+        paused={isPaused} onToggle={handleTimerAreaInteraction} />
+    {:else}
     <div
       class={['timer-display__current', { 'timer-display__current--work': currentPhaseType === 'work', 'timer-display__current--rest': currentPhaseType === 'rest', 'timer-display__current--transition': currentPhaseType === 'transition', 'timer-display__current--round-transition': currentPhaseType === 'roundTransition', 'timer-display__current--round-rest': currentPhaseType === 'roundRest', 'timer-display__current--prep': currentPhaseType === 'prep', 'timer-display__current--paused': currentPhaseType === 'paused', 'timer-display__current--idle': currentPhaseType === 'idle' }]}
       role="button"
@@ -115,16 +170,19 @@
     >
       <div class="readout">
       <p class="timer-display__time">
-        {formatClock(phaseRemainingSeconds)}
+        {formatClock(previewBlock?.durationSeconds ?? phaseRemainingSeconds)}
       </p>
       <p class="timer-display__label">
-        {#if activePhase}
-          {activePhase.label}{#if work?.step && work.steps} · Step {work.step}/{work.steps}{/if}
+        {#if previewBlock}
+          {previewBlock.label}
+        {:else if activePhase}
+          {showInlineSlot && !mobileWorkout && intervalLabel ? intervalLabel : activePhase.label}
         {:else}
           Waiting to start
         {/if}
       </p>
       {#if work}
+        {#if work.drills}<div class="self-paced">At your pace · Rest as needed</div>{/if}
         {#if guide}
           <div class="hand-guide" aria-live="polite">
             <strong>{guide.side} {work.style === 'pace' ? 'hand' : 'side'}</strong>
@@ -136,17 +194,26 @@
       </div>
       {#if work}
         {#if work.tasks?.length}
-          <ol class="task-list" aria-label="Movement order">
-            {#each work.tasks as task}
-              <li><span>{task.label}</span><strong>{work.movementId ? '×' + task.plannedReps : targetLabel(task)}</strong></li>
-            {/each}
-          </ol>
+          {@render taskList()}
         {/if}
-        {#if work.cue && (!mobileWorkout || manual)}
+        {#if work.cue && !hideCue && (!mobileWorkout || manual)}
           <div class="task">{work.cue}</div>
         {/if}
       {/if}
     </div>
+    {/if}
+    {#if board && movementList}
+      <div class="bp-movements">
+        {#if goal}<div class="prescription">{goal}</div>{/if}
+        {#if work.tasks?.length}
+          {@render taskList()}
+        {/if}
+        {#if work.cue}<div class="task">{work.cue}</div>{/if}
+      </div>
+    {/if}
+    {#if drills}
+      {#key drills[0].roundIndex}<DrillList {drills} />{/key}
+    {/if}
     {#if mobileWorkout && !manual}
       <div class="mobile-stats">{@render stats?.()}</div>
     {/if}
@@ -157,6 +224,8 @@
     {/if}
   </div>
 
+  </div>
+  {#if !showRibbon}
   <div class="timer-display__bars">
     <div class="bar" aria-label="Current phase progress">
       <span style={`width: ${Math.min(Math.max(phaseProgressPercent ?? 0, 0), 100)}%`}></span>
@@ -166,9 +235,45 @@
     </div>
   </div>
 
+  {/if}
+
+  {#if board}
+    <div class={['bp-next', { 'break-preview':between }]}>
+      <div class="bp-next-info">
+      {#if nextPhase}
+        <small>Next</small>
+        <strong>{nextPhase.type === 'work' ? nextPhase.label : ['rest','roundRest'].includes(nextPhase.type) ? 'Rest' : 'Transition'} &nbsp;{formatClock(nextPhase.durationSeconds)}</strong>
+        {#if following}
+          <i class="ri-arrow-right-line" aria-hidden="true"></i>
+          {#if sameSet}
+            <span>Round {following.metadata.cycle} of {following.metadata.cycles}</span>
+          {:else}
+            <span>{following.label}</span>
+            {#if targetLabel(following.metadata)}<span>{targetLabel(following.metadata)}</span>{/if}
+          {/if}
+        {:else if nextPhase.type === 'work' && !previewSet && targetLabel(nextPhase.metadata)}
+          <span>{targetLabel(nextPhase.metadata)}</span>
+        {/if}
+      {:else}
+        <strong>Final interval</strong>
+      {/if}
+      </div>
+      <button type="button" class="ghost" onclick={onOverview} aria-haspopup="dialog"><i class="ri-list-check-2" aria-hidden="true"></i> Workout timeline</button>
+    </div>
+  {:else if previewBlock}
+    {#if nextPhase?.type === 'prep'}
+      <div class="countdown-note">{formatClock(nextPhase.durationSeconds)} countdown before {previewBlock.label.toLowerCase()}</div>
+    {/if}
+  {:else}
   <div class="timer-display__next">
     <p class="timer-display__next-label">{activePhase ? 'Next phase' : 'First phase'}</p>
-    {#if nextPhase}
+    {#if breakFirst}
+      <div class="timer-display__next-meta">
+        <strong>{['rest','roundRest'].includes(nextPhase.type) ? 'Rest' : 'Transition'} · {formatClock(nextPhase.durationSeconds)}</strong>
+        <span>Then {afterNext.label}</span>
+        {#if targetLabel(afterNext.metadata)}<span>{targetLabel(afterNext.metadata)}</span>{/if}
+      </div>
+    {:else if nextPhase}
       <div class="timer-display__next-meta">
         <strong>{nextPhase.label}</strong>
         {#if nextPhase.type === 'work' && targetLabel(nextPhase.metadata)}
@@ -180,9 +285,43 @@
       <span class="timer-display__next-meta">No further phases</span>
     {/if}
   </div>
+  {/if}
 </section>
 
 <style>
+  .timer-display { --next-height:clamp(48px,7.4dvh,90px); }
+  .regular-screen { display:contents; }
+  .bp-next {
+    display:flex;align-items:center;gap: .8em;height:var(--next-height);
+    border-top:1px solid var(--color-border);font-size:clamp(1rem,min(1.77vw,3dvh),2.1rem);letter-spacing:-.02em;
+    color:var(--color-text-secondary);overflow-wrap:anywhere;line-height:1.15;
+  }
+  .bp-next-info {
+    display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .8em;min-width:0;
+    max-height:100%;overflow:auto;scrollbar-width:thin;
+  }
+  .bp-next button { flex-shrink:0; }
+  .bp-movements { display:grid;align-content:safe center;gap:.7em;overflow:auto; }
+  .bp-next small { text-transform:uppercase;letter-spacing:.08em;font-size:.68em;color:var(--color-text-muted); }
+  .bp-next strong { color:var(--color-text-primary);font-weight:655; }
+  .bp-next button { margin-left:auto;border:0;padding:.48em .5em;background:none;cursor:pointer;border-radius:var(--radius-control);gap:.5em;display:inline-flex;align-items:center;font-size:.75em;color:var(--color-text-secondary); }
+  .bp-next button:hover { background:var(--color-surface-2); }
+  .block-preview .timer-display__bars { display:none; }
+  .countdown-note { color:var(--color-text-secondary); font-size:.95rem; }
+  .self-paced { font-size:clamp(1rem, 1.65vw, 2rem); line-height:1.2; }
+  .timer-display .timer-display__body.with-drills {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap:clamp(.65rem,1.5vw,2rem);
+  }
+  .timer-display .with-drills .inline-slot { display:none; }
+  .timer-display .with-drills .timer-display__current { grid-column:auto; }
+  @media (max-width:760px) and (orientation:portrait), (max-width:600px) {
+    .timer-display .timer-display__body.with-drills { grid-template-columns:minmax(0,1fr); gap:.3rem; }
+    .timer-display .with-drills .timer-display__current { flex-flow:row wrap; gap:.3rem .9rem; }
+    .timer-display .with-drills .timer-display__time { font-size:3.5rem; }
+    .timer-display .with-drills .timer-display__label { font-size:1.3rem; }
+    .self-paced { width:100%; font-size:.9rem; }
+  }
   .prescription, .task { text-align: center; font-variant-numeric: tabular-nums; line-height: 1.35; overflow-wrap: anywhere; }
   .prescription { font-size: clamp(.95rem, 1.8vw, 1.5rem); font-weight: 700; }
   .task { font-size: clamp(.85rem, 1.15vw, 1.1rem); max-width: 46ch; }

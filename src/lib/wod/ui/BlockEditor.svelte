@@ -37,7 +37,8 @@
     return guided === 'range' && area ? area.name : flowGroup(m,block.role)
   }
   const description = $derived.by(()=>{
-    if (guided) return block.stations.length+' steps' + (block.rest ? ' · '+block.rest+'s between steps' : '')
+    if (guided) return block.stations.length + (block.stations.length === 1 ? ' drill' : ' drills') +
+      (details && block.rest ? ' · Guided rest ' + block.rest + 's' : '')
     if (open) return clock(block.work[0]) + ' cap'
     const duration = block.work.length > 1 && new Set(block.work).size===1 ?
       block.work.length + ' × ' + clock(block.work[0]) : block.work.map(clock).join(' → ')
@@ -178,8 +179,8 @@
               </div>
             {/if}
             <span>{targetText(ctx,block,s)}</span>
-            {#if side==='alternate'}<small>Separate intervals</small>
-            {:else if side==='switch' && !s.reps}<small>Switch halfway</small>{/if}
+            {#if side==='alternate'}<small>Each side</small>
+            {:else if side==='switch' && !s.reps}<small>Equal time per side</small>{/if}
           {/if}
           {#if s.rpm}
             <label>
@@ -241,8 +242,8 @@
         {#if details || hint===m.id}
           <div class="info cue">
             <span>{stationCue(m,s)}</span>
-            {#if guided && side==='alternate'}<span class="muted">{order} · one interval per side</span>{/if}
-            {#if guided && side==='switch'}<span class="muted">{order} · change after {clock(s.seconds!/2)}</span>{/if}
+            {#if guided && side==='alternate'}<span class="muted">{order} · one hold per side</span>{/if}
+            {#if guided && side==='switch'}<span class="muted">{order} · guided switch at {clock(s.seconds!/2)}</span>{/if}
           </div>
         {/if}
       </div>

@@ -3,6 +3,7 @@ import type { SummaryEntry } from '$lib/stats/summaryStore'
 
 export type ActiveWorkout = {
   version: 1
+  continuousFlows?: boolean
   userId?: string
   source: string
   name: string

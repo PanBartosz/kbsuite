@@ -189,6 +189,7 @@
       <p>The generator combines coaching methods and research. Timings, weekly aims and load limits are adjustable planning choices. The generator cannot predict your capacity.</p>
       <ul>
         <li><a href="https://www.nsca.com/education/articles/kinetic-select/introduction-to-dynamic-warm-up/" target="_blank" rel="noreferrer">NSCA on general and specific warm-ups</a></li>
+        <li><a href="https://experiencelife.lifetime.life/article/fit-focused/" target="_blank" rel="noreferrer">A warm-up with light band pass-throughs</a> · <a href="https://pubmed.ncbi.nlm.nih.gov/35391860/" target="_blank" rel="noreferrer">Muscle activity during band pull-aparts</a>. The behind-the-back variation and rep counts are optional coaching choices.</li>
         <li>Denis Vasilev, <em>Kettlebell Sport · A Training Methodology Tutorial</em> and Thierry Sanchez, <em>Bogatyr Rising</em>. The generator uses the distinction between lift practice, assistance and general conditioning.</li>
         <li><a href="https://www.kbfitbritt.com/blog/all/kettlebell-sport-programming-guidelines" target="_blank" rel="noreferrer">Programming sport intervals, repeats and sustained sets</a></li>
         <li><a href="https://pubmed.ncbi.nlm.nih.gov/41843416/" target="_blank" rel="noreferrer">ACSM position on strength training</a></li>

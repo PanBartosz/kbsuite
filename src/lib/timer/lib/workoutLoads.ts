@@ -13,8 +13,9 @@ type Source = { rounds?: { sets?: LoadSet[] }[] }
 export type LoadGroup = { key: string, label: string, bells: number, kg: number | null, mixed: boolean }
 
 export const perBell = (weight: number, bells = 1) => +(weight / Math.max(1, bells)).toFixed(3)
-export const kgLabel = (weight: number, bells?: number) =>
-  bells === 2 ? `2 × ${perBell(weight, bells)} kg` : `${weight} kg`
+export const loadLabel = (weight: number, bells?: number) =>
+  bells === 2 ? `2 × ${perBell(weight, bells)}` : String(weight)
+export const kgLabel = (weight: number, bells?: number) => `${loadLabel(weight, bells)} kg`
 
 const keyFor = (set: LoadSet) => {
   const name = String(set.movementId || set.exercise || String(set.label ?? '').replace(/\s*(?:·\s*)?\b(?:left|right)$/i, ''))

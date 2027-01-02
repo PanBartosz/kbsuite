@@ -2,11 +2,13 @@
   import { untrack } from 'svelte'
   import {
     closeSettingsModal,
+    requestedSettingsSection,
     settings,
     setSettings,
     settingsModalOpen,
     type ThemeOption
   } from '$lib/stores/settings'
+  import PictureSettings from '$lib/bigpicture/PictureSettings.svelte'
   import { modal } from '$lib/actions/modal'
   import { defaultCounter } from '$lib/counter/exercises/settings'
   import { getVoiceOptions } from '$lib/counter/audio/voicePack'
@@ -47,6 +49,7 @@
   let templateSelectedId = $state('kb_comp')
   const sections = [
     { id: 'appearance', label: 'Appearance' },
+    { id: 'picture', label: 'Big Picture' },
     { id: 'workout', label: 'Workout & audio' },
     { id: 'counter', label: 'Rep counter' },
     { id: 'editor', label: 'Editor' },
@@ -94,7 +97,10 @@
 
   // Snapshot once per open. A settings sync must not overwrite edits in progress.
   $effect.pre(() => {
-    if ($settingsModalOpen) untrack(snapshotFromStore)
+    if ($settingsModalOpen) untrack(() => {
+      snapshotFromStore()
+      if ($requestedSettingsSection) selectSection($requestedSettingsSection)
+    })
   })
 
   const handleRestoreCounter = () => {
@@ -205,6 +211,12 @@
         </div>
       </div>
 
+        {:else if activeSection === 'picture'}
+          <PictureSettings theme={localTheme} preferences={localTimer} onChange={(changes) => localTimer = { ...localTimer, ...changes }} />
+          <label class="toggle">
+            <input type="checkbox" bind:checked={localTimer.enableOverlayBigPictureFullscreen} />
+            <span>Enable Big Picture overlay in fullscreen</span>
+          </label>
         {:else if activeSection === 'workout'}
       <div class="group">
         <h3 class="group__title">Workout & audio</h3>
@@ -240,10 +252,6 @@
         <label class="toggle">
           <input type="checkbox" bind:checked={localTimer.autoOpenSummaryOnComplete} />
           <span>Auto-open summary when workout completes</span>
-        </label>
-        <label class="toggle">
-          <input type="checkbox" bind:checked={localTimer.enableOverlayBigPictureFullscreen} />
-          <span>Enable Big Picture overlay in fullscreen</span>
         </label>
       </div>
 

@@ -72,3 +72,24 @@ test('summary recognizes repeated cycles without losing unequal exercise counts 
   const varying = buildWorkoutSummary([a, rest, { ...a, duration_s: 60 }])
   assert.deepEqual(varying.blocks[0].items.map(i => i.on), ['0:30', '1:00'])
 })
+
+test('history and compact share distinguish measured reps from a bilateral goal', () => {
+  const prescription = {movement:'oalc',format:'minutes',goal:'mixed',role:'sport',style:'pace',
+    effort:5,bells:1,side:'switch',target:6} as const
+  const set = {set_label:'One-arm long cycle',reps:6,weight:32,duration_s:60,prescription}
+  const rest = {type:'roundRest',duration_s:75}
+  const card = prepareShareCard({sets:[set,rest,set,rest,set]},'Today')
+  assert.equal(card.totals.totalReps,18)
+  assert.equal(card.totals.tonnage,576)
+  assert.equal(card.summary()[0].items[0].count,3)
+  assert.equal(card.summary()[0].items[0].work,'6 reps @ 32 kg · Target 6 total · 3/side')
+  const rows = buildWorkoutSummary([
+    {...set,reps:0}, {...set,reps:null}, {...set,reps:5,prescription:{...prescription,target:5}},
+    set, rest, {...set,prescription:{...prescription,side:undefined}}
+  ]).blocks[0].items
+  assert.match(rows[0].work,/^0 reps/)
+  assert.match(rows[1].work,/^Reps not logged/)
+  assert.equal(rows[2].work,'5 reps @ 32 kg · Target 5 total')
+  assert.equal(rows[3].count,1)
+  assert.match(rows[4].work,/Target 6 reps$/)
+})

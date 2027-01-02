@@ -190,7 +190,11 @@ export function scaleSheet(c: Context, sheet: Sheet, base: Context, keepClock = 
       longest.cycles--
     }
   }
-  if (!keepClock && sheetSeconds(copy, c) > c.seconds) throw new Error('This scale exceeds the time limit. Unlock a block or allow more time.')
+  if (!keepClock && sheetSeconds(copy, c) > c.seconds) {
+    // Manual edits may already exceed the limit before adding a cycle.
+    if (extended) throw new ExtraTimeNeeded(extended)
+    throw new Error('This scale exceeds the time limit. Unlock a block or allow more time.')
+  }
   refreshTrials(c,copy,sheet)
   if (JSON.stringify(sheet.blocks) === JSON.stringify(copy.blocks)) {
     if (keepClock) throw new Error('These targets already match this scale. Uncheck Keep timer to change the number of cycles.')

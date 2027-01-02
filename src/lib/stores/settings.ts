@@ -1,3 +1,4 @@
+import type { PicturePreferences } from '$lib/bigpicture/preferences'
 import { defaultCounter } from '$lib/counter/exercises/settings'
 import { browser } from '$app/env'
 import { writable } from 'svelte/store'
@@ -14,7 +15,7 @@ interface SettingsState {
     vimMode: boolean
     notesTemplates: NotesTemplate[]
   }
-  timer: {
+  timer: PicturePreferences & {
     ttsEnabled: boolean
     enableMetronome: boolean
     notificationsEnabled: boolean
@@ -124,6 +125,7 @@ export const settings = writable<SettingsState>(loadSettings())
 export function startSettingsSync() {
   let initialized = false
   let saving = false
+  let pending: SettingsState | undefined
   const controller = new AbortController()
 
   const persistLocal = (value: SettingsState) => {
@@ -148,20 +150,30 @@ export function startSettingsSync() {
     }
   }
 
+  // Keep the latest choice when layouts are saved in quick succession.
+  const flush = async () => {
+    if (saving || !pending || controller.signal.aborted) return
+    saving = true
+    try {
+      while (pending && !controller.signal.aborted) {
+        const payload = { ...pending, openAiKey: undefined }
+        pending = undefined
+        await fetch('/api/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ settings: payload })
+        }).catch((err) => console.warn('Failed to persist settings to API', err))
+      }
+    } finally {
+      saving = false
+    }
+  }
+
   const unsubscribe = settings.subscribe((value) => {
     persistLocal(value)
-    if (!initialized || saving) return
-    const payload = { ...value, openAiKey: undefined }
-    saving = true
-    fetch('/api/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ settings: payload })
-    })
-      .catch((err) => console.warn('Failed to persist settings to API', err))
-      .finally(() => {
-        saving = false
-      })
+    if (!initialized) return
+    pending = value
+    void flush()
   })
 
   // Load server settings and merge (keeping local API key)
@@ -206,7 +218,15 @@ export const setEditorSettings = (patch: Partial<SettingsState['editor']>) =>
   settings.update((current) => ({ ...current, editor: { ...current.editor, ...patch } }))
 
 export const settingsModalOpen = writable(false)
-export const openSettingsModal = () => settingsModalOpen.set(true)
+export const requestedSettingsSection = writable<string | null>(null)
+export const openSettingsModal = () => {
+  requestedSettingsSection.set(null)
+  settingsModalOpen.set(true)
+}
+export const openPictureSettings = () => {
+  requestedSettingsSection.set('picture')
+  settingsModalOpen.set(true)
+}
 export const closeSettingsModal = () => settingsModalOpen.set(false)
 
 export const restoreDefaultSettings = () => settings.set(defaultState())

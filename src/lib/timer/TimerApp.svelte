@@ -15,15 +15,17 @@ import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from
 import { initAudio, playCue, playCountdown, startMetronome, stopMetronome } from '$lib/timer/lib/audio.js'
 import { speakWithOpenAI, cancelOpenAiSpeech } from '$lib/timer/lib/openaiTts.js'
 import { buildAnnouncementSchedule, selectDueAnnouncements } from '$lib/timer/lib/ttsScheduler.js'
-import { buildTimeline, computeTimelineDuration, toSeconds as coerceSeconds, repeatCount as coerceRepetitions } from '$lib/timer/lib/timeline.js'
+import { buildTimeline, continuousTimeline, computeTimelineDuration, toSeconds as coerceSeconds, repeatCount as coerceRepetitions } from '$lib/timer/lib/timeline.js'
 import defaultPlanSource from '$lib/timer/config/default-plan.yaml?raw'
 import { libraryTemplates } from '$lib/timer/library/index.js'
+import { pictureLayout, pictureProgress } from '$lib/bigpicture/preferences'
+import WorkoutRibbon from '$lib/bigpicture/WorkoutRibbon.svelte'
 import TimerDisplay from '$lib/timer/components/TimerDisplay.svelte'
 import PhaseQueue from '$lib/timer/components/PhaseQueue.svelte'
 import ControlBar from '$lib/timer/components/ControlBar.svelte'
   import LibraryModal from '$lib/timer/components/LibraryModal.svelte'
   import TimerWorker from '$lib/timer/workers/timerWorker.js?worker'
-  import { settings, openSettingsModal, setTimerSettings } from '$lib/stores/settings'
+  import { settings, openPictureSettings, openSettingsModal, setTimerSettings } from '$lib/stores/settings'
   import { pushToast } from '$lib/stores/toasts'
   import { modal } from '$lib/actions/modal'
 import {
@@ -63,7 +65,7 @@ import '$lib/timer/mobile-workout.css'
    * @property {string} [initialPlannedId]
    * @property {string} [initialWodId]
    * @property {import('svelte').Snippet<[state?: ReturnType<typeof getState>]>} [hudRight]
-   * @property {import('svelte').Snippet} [inline]
+   * @property {import('svelte').Snippet<[boolean]>} [inline]
    */
 
   /** @type {Props} */
@@ -226,7 +228,7 @@ import '$lib/timer/mobile-workout.css'
         const repIndex = Number.isInteger(phase.repetitionIndex) ? phase.repetitionIndex : ''
         const m = phase.metadata
         const target = JSON.stringify([phase.label,m?.movementId,m?.weight,m?.plannedReps,m?.side,m?.tasks,
-          m?.targetRounds,m?.effort,m?.targetRpm,m?.formatId,m?.goal,m?.style,m?.bells])
+          m?.targetRounds,m?.effort,m?.targetRpm,m?.formatId,m?.goal,m?.style,m?.bells,m?.drills])
         return `${phase.type ?? 'phase'}:${phase.roundId ?? phase.roundIndex ?? 'r'}:${phase.setId ?? phase.setIndex ?? 's'}:${repIndex}:${phase.id ?? phase.label ?? idx}:${duration}:${target}`
       })
       .join('|')
@@ -339,9 +341,13 @@ import '$lib/timer/mobile-workout.css'
       preStartLabel: 'Prepare',
       rounds: []
     })
-  let timeline = $derived(buildTimeline(plan))
+  // Snapshots from before continuous clocks used the original phase indices.
+  let continuousFlows = $state(restoredWorkout ? restoredWorkout.continuousFlows === true : true)
+  let guidedTimeline = $derived(buildTimeline(plan))
+  let flowTimeline = $derived(continuousTimeline(guidedTimeline))
+  let timeline = $derived(continuousFlows ? flowTimeline : guidedTimeline)
   let timelineDuration = $derived(computeTimelineDuration(timeline))
-  let roundTotalsMap = $derived(buildRoundTotalsMap(timeline))
+  let roundTotalsMap = $derived(buildRoundTotalsMap(guidedTimeline))
   let parseError = $derived(previewResult.error ?? null)
   let hasPendingChanges = $derived(editorSource !== lastAppliedSource)
   let isUsingDefaultSource = $derived(editorSource === initialSource)
@@ -424,7 +430,7 @@ import '$lib/timer/mobile-workout.css'
   let timerPanelEl = $state()
   let isFullscreenSupported = $state(false)
   let isFullscreen = $state(false)
-  let fullscreenOverlayActive = $derived(Boolean(isFullscreen && showInlineSlot && enableOverlayBigPictureFullscreen && !mobileWorkout))
+  let fullscreenOverlayActive = $derived(Boolean(isFullscreen && showInlineSlot && enableOverlayBigPictureFullscreen && !mobileWorkout && !visibleDrills))
   let mobileWorkout = $state(false)
   let removeViewportListener = () => {}
   let roundEditorOpen = $state(false)
@@ -1141,7 +1147,7 @@ import '$lib/timer/mobile-workout.css'
         ? { ...entry, loggedReps: latestRepCountValue, autoFilled: true }
         : entry)
     saveActiveWorkout({
-      version: 1, userId, source: lastAppliedSource, name: getSummaryTitle(),
+      version: 1, userId, continuousFlows, source: lastAppliedSource, name: getSummaryTitle(),
       workoutId: selectedWorkoutId, plannedId: selectedPlannedWorkoutId,
       startedAt: sessionStartMs ?? Date.now(), clock: latestClock,
       phaseIndex: activePhaseIndex, reps: latestRepCountValue,
@@ -1589,6 +1595,7 @@ import '$lib/timer/mobile-workout.css'
       return {
         ...item,
         loggedReps: prev.loggedReps ?? item.loggedReps ?? null,
+        loggedSeconds: prev.loggedSeconds,
         autoFilled: prev.autoFilled ?? item.autoFilled ?? false,
         weight: prev.weight ?? item.weight ?? null,
         ...(prev.circuit ? { circuit: prev.circuit } : {}),
@@ -2425,6 +2432,27 @@ Rules:
       ? timeline[activePhaseIndex + 1]
       : null)
   let canStartTimer = $derived(!parseError && timeline.length > 0 && !isTimerRunning && !isTimerPaused)
+  const drillsAt = (phase, next) => phase?.metadata?.drills ??
+    (['prep','roundTransition'].includes(phase?.type) ? next?.metadata?.drills : null)
+  let firstBlock = $derived(timeline[timeline[0]?.type === 'prep' ? 1 : 0])
+  let choosingTiming = $derived(timerStatusMessage === 'Timer idle' && !isTimerRunning && !isTimerPaused &&
+    flowTimeline !== guidedTimeline)
+  let previewBlock = $derived(choosingTiming && firstBlock?.metadata?.drills ? firstBlock : null)
+  let visibleDrills = $derived(previewBlock?.metadata.drills ?? drillsAt(activePhase, nextPhase))
+  const layoutChoice = $derived(showInlineSlot ? pictureLayout($settings.timer) : 'classic')
+  const progressChoice = $derived(showInlineSlot ? pictureProgress($settings.timer) : 'simple')
+  const showRibbon = $derived(progressChoice !== 'simple' && timeline.length > 0)
+  // The chosen layout owns the whole session, including breaks and flows.
+  const useBoard = $derived(layoutChoice !== 'classic' && !mobileWorkout && !fullscreenOverlayActive)
+  const board = $derived(useBoard && activePhase ? layoutChoice : null)
+  const hasInstructions = phase => phase?.type === 'work' &&
+    (phase.metadata.tasks?.length || (phase.metadata.style === 'flow' && phase.metadata.cue && !phase.metadata.drills))
+  // Start is dispatched before the worker reports its first phase. A movement
+  // list replaces the preview only when the set does not use the counter.
+  const cameraPhase = $derived(activePhase ?? timeline[0])
+  const movementList = $derived(!!(useBoard && hasInstructions(cameraPhase)))
+  const cameraHidden = $derived(!!(activePhase ? visibleDrills : drillsAt(timeline[0], timeline[1])) ||
+    (movementList && !cameraPhase?.metadata.repCounterEnabled))
   let canSkipPhase =
     $derived((isTimerRunning || isTimerPaused) &&
     activePhaseIndex >= 0 &&
@@ -2447,12 +2475,12 @@ Rules:
 </script>
 
 <main class={['page', { 'compact-page': compact, 'mobile-workout-page': mobileWorkout }]}>
-  {#if !compact && !hideHeader && !mobileWorkout}
+  {#if !compact && !hideHeader && !mobileWorkout && !(showInlineSlot && (isTimerRunning || isTimerPaused))}
     <header class="page__header">
       <div>
         <h1>{plan.title}</h1>
         <p class="page__subtitle">
-          {plan.rounds.length} rounds · {formatDuration(planTotals.total)} total
+          {plan.rounds.length} {plan.wod ? (plan.rounds.length === 1 ? 'block' : 'blocks') : 'rounds'} · {formatDuration(planTotals.total)} total
           time
         </p>
         {#if plan.description}
@@ -2464,7 +2492,9 @@ Rules:
 
   <div class={['layout', { 'side-slot-layout': showInlineSlot }]}>
     <section
-      class={['timer-panel', { 'timer-panel--fullscreen': isFullscreen, 'timer-panel--overlay': fullscreenOverlayActive, 'mobile-workout': mobileWorkout }]}
+      class={['timer-panel', { 'timer-panel--fullscreen': isFullscreen, 'timer-panel--overlay': fullscreenOverlayActive,
+        'mobile-workout': mobileWorkout, 'big-picture': showInlineSlot, 'in-session': isTimerRunning || isTimerPaused,
+        'show-drills': visibleDrills, 'has-ribbon': showRibbon, 'with-board': board }]}
       bind:this={timerPanelEl}
     >
       <div class="timer-panel__status">
@@ -2477,8 +2507,15 @@ Rules:
               No phases defined
             {/if}
           </span>
+          {#if board}
+            <span class="session-time"><i class="ri-time-line" aria-hidden="true"></i> {formatDuration(totalRemainingSeconds)} remaining</span>
+          {/if}
         </div>
         <div class="status-actions">
+          {#if showInlineSlot && !mobileWorkout && !isFullscreen}
+            <button type="button" class="ghost small" aria-label="Big Picture settings" aria-haspopup="dialog"
+              title="Big Picture settings" onclick={openPictureSettings}><i class="ri-layout-masonry-line" aria-hidden="true"></i> Layout</button>
+          {/if}
           {#if !isTimerRunning && !isTimerPaused && !isFullscreen && groups.length && timerStatusMessage !== 'Workout complete'}
             <button type="button" class="ghost small" aria-haspopup="dialog" onclick={() => loadsOpen = true}>My loads</button>
           {/if}
@@ -2522,10 +2559,12 @@ Rules:
 
             {#if !hideControlBar}
               <ControlBar
+                compact={layoutChoice !== 'classic' || showRibbon}
                 isRunning={isTimerRunning}
                 isPaused={isTimerPaused}
                 canStart={canStartTimer}
                 canSkip={canSkipPhase}
+                skipBlock={!!activePhase?.metadata?.drills}
                 onStart={startTimer}
                 onPause={pauseTimer}
                 onResume={resumeTimer}
@@ -2537,6 +2576,20 @@ Rules:
         {/if}
       </div>
 
+      {#if showRibbon && progressChoice !== 'simple'}
+        <WorkoutRibbon phases={timeline} index={activePhaseIndex} fraction={phaseProgress}
+          complete={timerStatusMessage === 'Workout complete'} scale={progressChoice}
+          onOpen={() => workoutOverviewOpen = true} />
+      {/if}
+      {#if choosingTiming}
+        <div class="flow-choice">
+          <div role="group" aria-label="Warm-up and mobility timing">
+            <button type="button" aria-pressed={continuousFlows} onclick={() => continuousFlows = true}>Continuous</button>
+            <button type="button" aria-pressed={!continuousFlows} onclick={() => continuousFlows = false}>Guided</button>
+          </div>
+          <span>Warm-up & mobility · {continuousFlows ? 'One clock per block' : 'Countdown for each drill and rest'}</span>
+        </div>
+      {/if}
       {#if loadsOpen}
         <WorkoutLoads {groups} {plan} onClose={() => loadsOpen = false} onApply={(changes) => {
           if (!applyPlanUpdate(raw => setLoads(raw, changes))) throw new Error('Review your YAML and try again.')
@@ -2552,7 +2605,15 @@ Rules:
         <div class="timer-card">
           <div class="timer-and-slot">
   <TimerDisplay
+    {board}
+    {movementList}
+    {showRibbon}
+    hideCue={fullscreenOverlayActive && layoutChoice !== 'classic'}
+    onOverview={() => workoutOverviewOpen = true}
     {activePhase}
+    {previewBlock}
+    afterNext={activePhaseIndex >= 0 ? timeline[activePhaseIndex + 2] : null}
+    drills={visibleDrills}
     {phaseRemainingSeconds}
     {phaseRemainingMs}
     {phaseProgressPercent}
@@ -2571,7 +2632,7 @@ Rules:
     {#snippet inline()}
       {#if showInlineSlot}
         <div class="inline-content">
-          {@render inlineContent?.()}
+          {@render inlineContent?.(cameraHidden)}
         </div>
       {/if}
     {/snippet}
@@ -2580,11 +2641,12 @@ Rules:
 
           {#if !hideControlBar && !fullscreenOverlayActive}
             <ControlBar
-              compact={mobileWorkout}
+              compact={mobileWorkout || !!board}
               isRunning={isTimerRunning}
               isPaused={isTimerPaused}
               canStart={canStartTimer}
               canSkip={canSkipPhase}
+              skipBlock={!!activePhase?.metadata?.drills}
               onStart={startTimer}
               onPause={pauseTimer}
               onResume={resumeTimer}
@@ -2597,7 +2659,7 @@ Rules:
 
       {#if !isFullscreen && !mobileWorkout}
         <details class="timeline-details">
-          <summary>Workout timeline · {timeline.length} phases</summary>
+          <summary>{board ? 'Phase queue' : 'Workout timeline'} · {timeline.length} phases</summary>
           <PhaseQueue phases={timeline} activeIndex={activePhaseIndex} />
         </details>
       {/if}
@@ -3964,6 +4026,29 @@ Rules:
     cursor: not-allowed;
   }
 
+  .flow-choice, .flow-choice [role=group] {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    flex-wrap: wrap;
+    font-size: .92rem;
+    color: var(--color-text-secondary);
+  }
+  .flow-choice [role=group] { gap: 0; border: 1px solid var(--color-border); border-radius: var(--radius-control); }
+  .flow-choice button {
+    background: transparent;
+    color: var(--color-text-primary);
+    padding: .55rem .85rem;
+    min-height: 42px;
+    font-weight: 600;
+    border: 0;
+    border-radius: var(--radius-control);
+    cursor: pointer;
+  }
+  .flow-choice button[aria-pressed=true] {
+    background: var(--color-surface-2);
+    box-shadow: inset 0 0 0 2px var(--color-accent);
+  }
   .layout {
     display: flex;
     flex-direction: column;
@@ -3989,6 +4074,11 @@ Rules:
     border-radius: var(--radius-card);
     border: 1px solid var(--color-border);
     padding: 1.15rem;
+  }
+
+  .session-time {
+    display:inline-flex;align-items:center;gap:.45rem;padding-left:1rem;
+    color:var(--color-text-secondary);border-left:1px solid var(--color-border);
   }
 
   .status-actions button {
@@ -4230,7 +4320,17 @@ Rules:
     font-size: clamp(1.35rem, 3vw, 1.85rem);
   }
 
-  .timer-panel--fullscreen.timer-panel--overlay :global(.timer-display__bars) {
+  @media (max-height: 740px) {
+    .timer-panel--fullscreen.timer-panel--overlay.has-ribbon {
+      :global(.timer-display__label) { font-size: min(2.6vw, 4dvh); }
+      :global(.timer-display__next-meta), :global(.timer-display__next-meta strong) { font-size: 3dvh; }
+      :global(.timer-display__next-label) { display:none; }
+      :global(.timer-display__time) { font-size: 12dvh; }
+    }
+  }
+
+  .timer-panel--fullscreen.timer-panel--overlay :global(.timer-display__bars),
+  .timer-panel--fullscreen.timer-panel--overlay :global(.ribbon) {
     position: fixed;
     left: 50%;
     bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
@@ -4239,6 +4339,13 @@ Rules:
     max-width: 55vw;
     z-index: 6;
     pointer-events: none;
+  }
+
+  .timer-panel--fullscreen.timer-panel--overlay :global(.ribbon) {
+    pointer-events: auto;
+    background-color: var(--hud-surface-bg-strong);
+    box-shadow: 0 0 0 .45rem var(--hud-surface-bg-strong);
+    backdrop-filter: blur(var(--hud-blur));
   }
 
   .timer-panel--fullscreen.timer-panel--overlay :global(.timer-display__bars .bar) {
@@ -4745,6 +4852,23 @@ Rules:
   .workout-editor .planner-panel { padding: 1rem; }
   .editor-hint { margin-left: auto; font-size: 0.85rem; color: var(--color-text-muted); font-weight: 400; }
   @media (max-width: 640px) { .editor-hint { display: none; } .workout-editor .planner-panel { padding: 0.5rem; } }
+  .timer-panel--fullscreen:is(.show-drills,.has-ribbon):not(.mobile-workout,.with-board,.timer-panel--overlay) {
+    max-width: none;
+    padding: 2dvh 2vw;
+    gap: 1.3dvh;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    :global(.timer-display), .timer-panel__status, :global(.control-bar) {
+      width: 100%;
+      max-width: none;
+      padding: 0;
+    }
+    :global(.timer-display__current) { padding: 1.8dvh 1vw; }
+    :global(.timer-display__time) { font-size: min(30cqw,20dvh); }
+    :global(.video-panel) { max-height: 48dvh; }
+  }
   .timeline-details > summary { min-height: 44px; padding: 0.6rem 0; cursor: pointer; color: var(--color-text-muted); }
   @media (max-width: 640px) {
     .page:not(.mobile-workout-page):not(.compact-page) { padding: 0.25rem 0 1rem; gap: 0.75rem; }

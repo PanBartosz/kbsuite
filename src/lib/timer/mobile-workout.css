@@ -97,7 +97,23 @@
   .mobile-workout * { transition: none !important; }
 }
 
+.timer-panel.mobile-workout.show-drills .timer-display__body.with-drills {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.timer-panel.mobile-workout.show-drills .with-drills .timer-display__current { grid-column: auto; }
+.timer-panel.mobile-workout.show-drills .control-bar { grid-template-columns: 1.15fr .85fr 1.25fr; }
+@media (orientation:portrait), (max-width:600px) {
+  .timer-panel.mobile-workout.show-drills .timer-display__body.with-drills { grid-template-columns:minmax(0,1fr); }
+  .timer-panel.mobile-workout.show-drills .with-drills .timer-display__current { gap:.3rem .85rem; }
+  .timer-panel.mobile-workout.show-drills .with-drills .timer-display__label { font-size:1.35rem; }
+  .timer-panel.mobile-workout.show-drills .drill-list { max-height: min(45dvh, max(10rem, 100dvh - 28.5rem)); }
+  .timer-panel.mobile-workout.show-drills .block-preview .drill-list { max-height: min(45dvh, max(9rem, 100dvh - 30rem)); }
+  .timer-panel.mobile-workout.show-drills .timer-display__next-label { display:none; }
+}
+
 @media (orientation: landscape) and (max-height: 600px) {
+  .timer-panel.mobile-workout.show-drills .drill-list { max-height: max(6rem, 100dvh - 16rem); }
+  .timer-panel.mobile-workout.show-drills .timer-display__next { border:0; background:none; }
   .timer-panel.mobile-workout.mobile-workout:not(.timer-panel--fullscreen) .video-panel { height: 100px; }
   .timer-panel.mobile-workout.mobile-workout:not(.timer-panel--fullscreen) .timer-display__next { padding: 0.25rem 0.5rem; }
   .timer-panel.mobile-workout.mobile-workout:not(.timer-panel--fullscreen) .timer-display__next-label { display: none; }

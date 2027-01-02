@@ -11,6 +11,7 @@
    * @property {boolean} [isPaused]
    * @property {boolean} [canStart]
    * @property {boolean} [canSkip]
+   * @property {boolean} [skipBlock]
    * @property {boolean} [compact]
    */
 
@@ -21,6 +22,7 @@
     isPaused = false,
     canStart = true,
     canSkip = false,
+    skipBlock = false,
     compact = false
   } = $props();
 
@@ -75,7 +77,7 @@
     onclick={onSkip}
     disabled={!canSkip}
   >
-    <i class="ri-skip-forward-fill" aria-hidden="true"></i> Skip
+    <i class="ri-skip-forward-fill" aria-hidden="true"></i> {skipBlock ? 'Skip block' : 'Skip'}
   </button>
 </nav>
 

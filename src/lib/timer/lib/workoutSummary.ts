@@ -11,7 +11,7 @@ type Phase = {
   roundIndex?: number
   duration?: number
   durationSeconds?: number
-  metadata?: WorkInfo & { roundLabel?: string, setLabel?: string }
+  metadata?: WorkInfo & { roundLabel?: string, setLabel?: string, drills?: Phase[] }
 }
 
 // Allocate the same phase indices the worker and camera use. Countdown phases
@@ -19,6 +19,13 @@ type Phase = {
 export function summaryForTimeline(timeline: Phase[]): SummaryEntry[] {
   return timeline.flatMap((phase, idx): SummaryEntry[] => {
     if (phase.type === 'prep') return []
+    if (phase.metadata?.drills?.length) {
+      // A single worker phase with independently reviewable suggestions.
+      // Retain original IDs so load overrides and review edits stay attached.
+      return summaryForTimeline(phase.metadata.drills).map(row => ({
+        ...row, phaseIndex: idx, blockSeconds: phase.durationSeconds ?? phase.duration
+      }))
+    }
     const roundLabel =
       phase.metadata?.roundLabel ??
       phase.roundId ??
@@ -53,6 +60,8 @@ export function summaryForTimeline(timeline: Phase[]): SummaryEntry[] {
       id: phase.id ?? `phase-${idx}`,
       roundLabel,
       setLabel,
+      ...(phase.type === 'work' && phase.metadata?.style === 'flow' && phase.label !== setLabel
+        ? { reviewLabel:phase.label } : {}),
       phaseIndex: idx,
       type: phase.type,
       durationSeconds: phase.durationSeconds ?? phase.duration ?? 0,

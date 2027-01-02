@@ -35,11 +35,16 @@ type Target = {
   tasks?: Task[]
   targetRounds?: number | null
 }
+export function repTarget(reps: number, side?: Task['side']) {
+  if (side === 'switch') return reps + ' total' + (reps % 2 === 0 ? ' · ' + reps / 2 + '/side' : '')
+  return reps + (reps === 1 ? ' rep' : ' reps')
+}
+
 export function targetLabel(set?: Target | null) {
   if (!set) return ''
   return [
     set.tasks?.length && set.targetRounds && set.bells ? set.targetRounds + (set.targetRounds===1 ? ' pass' : ' passes') :
-      set.plannedReps ? set.plannedReps + (set.side === 'switch' ? ` total · ${set.plannedReps / 2}/side` : set.plannedReps === 1 ? ' rep' : ' reps') : '',
+      set.plannedReps ? repTarget(set.plannedReps, set.side) : '',
     set.weight ? kgLabel(set.weight, set.bells) : '',
     set.targetRpm ? `${set.targetRpm} rpm` : ''
   ].filter(Boolean).join(' · ')

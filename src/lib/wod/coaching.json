@@ -25,7 +25,7 @@
       "name": "Overhead reach",
       "measurement": "Hand-to-wall gap in cm",
       "patterns": ["overhead","press","shoulder"],
-      "warmup": ["arm-circles","pullover","slides","thread","scap","wall-press","overhead-path"],
+      "warmup": ["arm-circles","pullover","slides","thread","scap","wall-press","overhead-path","band-pass-through","band-pull-apart","band-behind-back"],
       "aim": "Reach a quiet overhead position without leaning back.",
       "check": "Stand with your back to the same wall. Raise one straight arm without moving your ribs. Compare the hand-to-wall gap on each side under the same conditions."
     },
@@ -157,7 +157,7 @@
       "name": "Press",
       "priority": ["shoulder","press","overhead","rack"],
       "assistance": ["pull","squat","legs","trunk"],
-      "primers": ["overhead-path","scap","wall-press"],
+      "primers": ["overhead-path","scap","wall-press","band-pull-apart","band-behind-back"],
       "cue": "Stay tall and press without leg drive. End each set with a few clean reps in reserve."
     },
     {

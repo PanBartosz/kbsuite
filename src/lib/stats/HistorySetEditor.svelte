@@ -16,6 +16,7 @@
 
 <script lang="ts">
   import { perBell } from '../timer/lib/workoutLoads'
+  import { repTarget } from '../timer/lib/workoutTargets'
   interface Props {
     onChange?: (value: Partial<CompletedSet>) => void
     onCopy?: () => void
@@ -51,7 +52,9 @@
         oninput={(event) => onChange?.({ duration_s: number(event.currentTarget.value) })} />
     </label>
   {:else}
-    {#if set.prescription?.clock && !timed}
+    {#if set.prescription?.clock && set.prescription.style === 'flow'}
+      <span class="reps">Block time</span>
+    {:else if set.prescription?.clock && !timed}
       <span class="reps">Circuit time</span>
     {:else if timed && set.prescription}
       <label class="reps">Done
@@ -59,9 +62,10 @@
           onchange={(e) => onChange?.({ prescription: { ...set.prescription!, performed:e.currentTarget.checked } })}/>
       </label>
     {:else}
-      <label class="reps">Reps{set.prescription?.target ? ' / ' + set.prescription.target : ''}
+      <label class="reps">{set.prescription?.side === 'switch' ? 'Total reps' : 'Reps'}
         <input type="number" min="0" step="1" inputmode="numeric" enterkeyhint="next" value={set.reps ?? ''}
           oninput={(event) => onChange?.({ reps: number(event.currentTarget.value), auto_filled: false })} />
+        {#if set.prescription?.target}<span>Target {repTarget(set.prescription.target, set.prescription.side)}</span>{/if}
       </label>
     {/if}
     {#if !set.prescription || set.prescription.bells || set.weight}

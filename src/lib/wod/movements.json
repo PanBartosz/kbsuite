@@ -92,6 +92,51 @@
     }
   },
   {
+    "id": "band-pass-through",
+    "name": "Band pass-through",
+    "aliases": ["Banded pass-through", "Przekładanie gumy nad głową"],
+    "roles": ["prep"],
+    "patterns": ["shoulder", "overhead"],
+    "equipment": ["band"],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "reps": 5,
+    "cue": "Take a wide grip on a long, light band. Sweep from the front overhead and back, then return. Keep ribs down. Reverse early if needed. Never force the range or push through pain.",
+    "prepare": "move"
+  },
+  {
+    "id": "band-behind-back",
+    "name": "Behind-the-back band pull-apart",
+    "aliases": ["Rozciąganie gumy za plecami"],
+    "roles": ["prep"],
+    "patterns": ["shoulder", "press", "overhead"],
+    "equipment": ["band"],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "reps": 6,
+    "cue": "Hold a light band low behind your hips. Gently spread your hands apart, keeping your shoulders relaxed, then return slowly. Use a small, pain-free range. Swap to the front if uncomfortable.",
+    "prepare": "prime"
+  },
+  {
+    "id": "band-pull-apart",
+    "name": "Band pull-apart",
+    "aliases": ["Rozciąganie gumy przed sobą"],
+    "roles": ["prep"],
+    "patterns": ["shoulder", "press", "overhead"],
+    "equipment": ["band"],
+    "bells": 0,
+    "side": "both",
+    "counter": "disabled",
+    "demand": 1,
+    "reps": 8,
+    "cue": "Hold a light band in front at chest height. Keep elbows soft, spread your hands and return slowly. Stay in a comfortable range. Finish before fatigue.",
+    "prepare": "prime"
+  },
+  {
     "id": "scap",
     "name": "Scapular push-ups",
     "roles": [

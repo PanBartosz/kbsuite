@@ -5,7 +5,7 @@
 
   import { type SummaryEntry, summaryMetadata, summaryRpe } from './summaryStore'
   import { completedEntries, type CircuitScore } from './circuit'
-  import { targetLabel } from '../timer/lib/workoutTargets'
+  import { repTarget, targetLabel } from '../timer/lib/workoutTargets'
   import { perBell, kgLabel } from '../timer/lib/workoutLoads'
 
   type CopyIntent = {
@@ -45,17 +45,26 @@
   let showBreaks = $state(false)
   const recorded = (row: SummaryEntry) => $summaryMetadata.phaseSeconds?.[row.phaseIndex]
   const hasTime = (row: SummaryEntry) => recorded(row) !== 0
+  const canFill = (row: SummaryEntry) => hasTime(row) &&
+    (!row.blockSeconds || (recorded(row) ?? row.blockSeconds) >= row.blockSeconds)
   const displayTime = (row: SummaryEntry) => hasTime(row)
-    ? formatDuration(recorded(row) ?? row.durationSeconds) : 'Skipped'
+    ? row.blockSeconds ? 'Plan ' + formatDuration(row.durationSeconds) : formatDuration(recorded(row) ?? row.durationSeconds) : 'Skipped'
   const isTimed = (row: SummaryEntry) => !!row.prescription && !row.tasks && !row.plannedReps
   const markTimed = (done: boolean, id?: string) => {
     localEntries = localEntries.map(row => {
-      if (!isTimed(row) || (id ? row.id !== id : !hasTime(row)) || !row.prescription) return row
+      if (!isTimed(row) || (id ? row.id !== id : !canFill(row)) || !row.prescription) return row
       dirtyIds.add(row.id)
       return { ...row, prescription: { ...row.prescription, performed: done } }
     })
   }
-  const timed = $derived(localEntries.filter(row => isTimed(row) && hasTime(row)))
+  function logSeconds(id: string, value: string) {
+    dirtyIds.add(id)
+    localEntries = localEntries.map(row => row.id !== id || !row.prescription ? row : {
+      ...row, loggedSeconds: Number(value) > 0 ? Number(value) : undefined,
+      prescription:{ ...row.prescription, performed:Number(value) > 0 }
+    })
+  }
+  const timed = $derived(localEntries.filter(row => isTimed(row) && canFill(row)))
   const allDone = $derived(timed.every(e => e.prescription?.performed))
   const rows = $derived(showBreaks ? localEntries : localEntries.filter(e => !isRestEntry(e)))
   let pendingCopy: CopyIntent | null = $state(null)
@@ -74,7 +83,7 @@
     return localEntries.filter(
       (row) =>
         row.id !== source.id &&
-        hasTime(row) && !isRestEntry(row) &&
+        canFill(row) && !isRestEntry(row) &&
         (row.bells ?? 1) === (source.bells ?? 1) &&
         normalizeLabel(row.setLabel) === baseLabel
     )
@@ -134,12 +143,12 @@
   }
   const confirmTargets = (round: SummaryEntry) => {
     localEntries = localEntries.map(row => {
-      if (!hasTime(row) || row.roundLabel !== round.roundLabel || row.loggedReps != null || !row.plannedReps) return row
+      if (!canFill(row) || row.roundLabel !== round.roundLabel || row.loggedReps != null || !row.plannedReps) return row
       dirtyIds.add(row.id)
       return { ...row, loggedReps: row.plannedReps, autoFilled: false }
     })
   }
-  const unconfirmed = $derived(new Set(localEntries.filter(row => row.prescription && hasTime(row) &&
+  const unconfirmed = $derived(new Set(localEntries.filter(row => row.prescription && canFill(row) &&
     row.plannedReps && row.loggedReps == null).map(row => row.roundLabel)))
 
   const untouchedComplex = (e: SummaryEntry) => hasTime(e) && e.tasks?.length && e.prescription && e.targetRounds &&
@@ -153,7 +162,7 @@
   }
   const useWeights = () => {
     localEntries = localEntries.map(row => {
-      if (!hasTime(row)) return row
+      if (!canFill(row)) return row
       if (row.tasks?.length && !row.prescription) {
         dirtyIds.add(row.id)
         return { ...row, circuit: { ...row.circuit, weights: row.tasks.map((t, i) =>
@@ -242,9 +251,11 @@
         if (row.type && row.type !== 'work') {
           lines.push(`  - Rest${dur}`)
         } else {
-          const reps = row.loggedReps ?? (row.prescription?.performed ? 'done' : '-')
+          const reps = row.loggedReps != null ? row.loggedReps + (row.loggedReps === 1 ? ' rep' : ' reps')
+            : row.prescription?.performed ? 'done' : row.prescription?.clock ? '' : '-'
+          const goal = row.prescription?.target ? ' · Target ' + repTarget(row.prescription.target,row.prescription.side) : ''
           const marker = row.autoFilled ? '(auto)' : ''
-          lines.push(`  - ${row.setLabel}: ${reps}${weight}${dur} ${marker}`.trim())
+          lines.push(`  - ${row.setLabel}: ${reps}${weight}${goal}${dur} ${marker}`.trim())
         }
       })
     })
@@ -332,7 +343,13 @@
         {const timedWork = $derived(isTimed(entry))}
         {#if !isRest && rows[index - 1]?.roundLabel !== entry.roundLabel && entry.roundLabel}
           <div class="block-heading">
-            <span>{entry.roundLabel}</span>
+            <span>{entry.roundLabel}
+              {#if entry.blockSeconds}
+                <small class="block-time">
+                  {hasTime(entry) ? formatDuration(recorded(entry) ?? entry.blockSeconds) + ' continuous · Check Done for the planned time or enter seconds.' : 'Skipped'}
+                </small>
+              {/if}
+            </span>
             {#if counted.has(entry.roundLabel)}
               <button type="button" class="ghost confirm" disabled={saving}
                 title="Accept the counter values in this block as checked. Correct any misses first."
@@ -404,21 +421,31 @@
         {:else}
           <div class={["row","work-row",{timed:timedWork}]}>
             <div class="phase-meta">
-              <strong>{entry.setLabel}</strong>
+              <strong>{entry.reviewLabel ?? entry.setLabel}</strong>
               {#if detected(entry)}
                 <div class="detected">Counter · {entry.loggedReps} reps to review</div>
               {/if}
               {#if entry.plannedReps || entry.plannedWeight}
                 <div class="target">Target · {targetLabel({ plannedReps: entry.plannedReps, weight: entry.plannedWeight, bells: entry.bells, side: entry.prescription?.side })}</div>
               {/if}
-              {#if entry.durationSeconds}
+              {#if entry.durationSeconds && !(entry.blockSeconds && timedWork)}
                 <span class="muted mobile-duration">{displayTime(entry)}</span>
               {/if}
             </div>
-            <div class="muted type">{displayTime(entry)}</div>
+            {#if entry.blockSeconds && timedWork}
+              <label class="input-cell hold-time">
+                <span class="field-label">Seconds</span>
+                <input type="number" min="1" step="1" inputmode="numeric" aria-label={'Seconds for ' + (entry.reviewLabel ?? entry.setLabel)}
+                  disabled={saving || !hasTime(entry)} placeholder={String(entry.durationSeconds)}
+                  value={entry.prescription?.performed ? entry.loggedSeconds ?? entry.durationSeconds : ''}
+                  oninput={e => logSeconds(entry.id, e.currentTarget.value)} />
+              </label>
+            {:else}
+              <div class="muted type">{displayTime(entry)}</div>
+            {/if}
             {#if timedWork}
-              <label class="done"><input aria-label={'Completed ' + entry.setLabel} type="checkbox" checked={entry.prescription?.performed ?? false}
-                disabled={saving} onchange={event => markTimed(event.currentTarget.checked,entry.id)}/> Done</label>
+              <label class="done"><input aria-label={'Completed ' + (entry.reviewLabel ?? entry.setLabel)} type="checkbox" checked={entry.prescription?.performed ?? false}
+                disabled={saving || !!entry.blockSeconds && !hasTime(entry)} onchange={event => markTimed(event.currentTarget.checked,entry.id)}/> Done</label>
             {:else}
             <label class="input-cell">
               <span class="field-label">Logged reps</span>
@@ -434,7 +461,7 @@
                   updateEntry(entry.id, value === '' ? null : Number(value))
                 }}
                 placeholder="0"
-                aria-label={`Logged reps: ${entry.roundLabel}, ${entry.setLabel}`}
+                aria-label={`Logged reps: ${entry.roundLabel}, ${entry.reviewLabel ?? entry.setLabel}`}
                 disabled={saving}
               />
             </label>
@@ -595,6 +622,9 @@
     background: var(--color-surface-3); padding: .42rem .65rem; overflow-wrap: anywhere;
   }
   .mobile-duration { display: none; }
+  .block-time { display: block; font-weight: 500; color: var(--color-text-secondary); }
+  .hold-time input[type=number] { padding-inline: .25rem; appearance: textfield; }
+  .hold-time input::-webkit-inner-spin-button { appearance: none; }
   .done { display: inline-flex; gap: .45rem; align-items: center; font-size: .85rem; white-space: nowrap; }
   footer .done { margin-right: auto; }
   .done input[type=checkbox] { width: 1.05rem; min-height: 0; height: 1.05rem; margin: 0; }

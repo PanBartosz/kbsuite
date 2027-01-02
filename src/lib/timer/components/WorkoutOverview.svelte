@@ -1,5 +1,6 @@
 <script>
   import { targetLabel } from '../lib/workoutTargets'
+  import DrillList from './DrillList.svelte'
   import { onMount } from 'svelte'
   import { modal } from '$lib/actions/modal'
 
@@ -72,9 +73,15 @@
           {#if targetLabel(phase.metadata)}
             <span class="phase-detail">{targetLabel(phase.metadata)}</span>
           {/if}
+          {#if phase.metadata?.cue}
+            <details class="instructions"><summary>Instructions</summary>{phase.metadata.cue}</details>
+          {/if}
           {#each phase.metadata?.tasks ?? [] as task}
             <span class="phase-detail">{task.label} · {targetLabel(task)}</span>
           {/each}
+          {#if phase.metadata?.drills}
+            <DrillList drills={phase.metadata.drills} compact />
+          {/if}
         </div>
         <span class="phase-duration">{duration(phase.duration)}</span>
       </li>
@@ -85,6 +92,8 @@
 </div>
 
 <style>
+  .instructions { color:var(--color-text-secondary);font-size:.9rem;line-height:1.45; }
+  .instructions summary { color:var(--accent-ink);cursor:pointer; }
   .overview-backdrop { position: fixed; inset: 0; z-index: 1100; background: rgb(0 0 0 / 65%); }
   .workout-overview {
     position: fixed; z-index: 1101; inset: 50% auto auto 50%; transform: translate(-50%, -50%);

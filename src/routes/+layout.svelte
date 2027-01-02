@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { competitionBell, bellMark } from '$lib/components/competitionBell'
 	import '../app.css';
 	import SettingsModal from '$lib/components/SettingsModal.svelte';
 	import ToastStack from '$lib/components/ToastStack.svelte';
@@ -130,9 +131,9 @@
 	<header class="topbar">
 	<a class="brand" href="/" onclick={closeMenu} aria-label="KB Suite home">
 		<svg class="brand-mark" aria-hidden="true" viewBox="0 0 40 40">
-  <path fill="currentColor" fill-rule="evenodd" d="M9 17C2 4 9 1 20 1s18 3 11 16c7 5 7 15 0 21H9C2 32 2 22 9 17Zm5-2q6-2 12 0C31 7 28 6 20 6s-11 1-6 9Z"/>
-  <path fill="var(--color-on-accent)" d="M16 21h5l-6 11h-5zm9 0h5l-6 11h-5z"/>
-</svg>
+			<path fill="currentColor" fill-rule="evenodd" d={competitionBell} />
+			<path fill="var(--color-on-accent)" d={bellMark} />
+		</svg>
 		<span class="brand-name">KB Suite</span>
 	</a>
 	<button class="menu-toggle" aria-label="Toggle navigation" type="button" onclick={toggleMenu} aria-expanded={menuOpen} aria-controls="main-navigation">

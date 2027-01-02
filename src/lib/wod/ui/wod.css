@@ -6,12 +6,6 @@
   --wod-good: color-mix(in srgb, var(--color-success) 58%, var(--color-text-primary));
   --wod-warn: color-mix(in srgb, var(--color-warning-strong) 56%, var(--color-text-primary));
   --wod-error: color-mix(in srgb, var(--color-danger) 72%, var(--color-text-primary));
-  --phase-sport: var(--accent-ink);
-  --phase-strength: color-mix(in srgb, #ba8df7 67%, var(--color-text-primary));
-  --phase-conditioning: color-mix(in srgb, #ff8248 71%, var(--color-text-primary));
-  --phase-support: color-mix(in srgb, #dfaa4f 64%, var(--color-text-primary));
-  --phase-prep: color-mix(in srgb, #37bbab 67%, var(--color-text-primary));
-  --phase-mobility: color-mix(in srgb, #7dba78 62%, var(--color-text-primary));
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);

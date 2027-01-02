@@ -11,6 +11,7 @@ export type CompletedSetMetricInput = {
   duration_s?: number | null
   durationSeconds?: number | null
   type?: string | null
+  prescription?: { clock?: boolean }
 }
 
 const numberOrNull = (value: unknown) => {
@@ -42,7 +43,7 @@ export const computeCompletedProgramMetrics = (
     const label = `${roundLabel} ${setLabel}`.toLowerCase()
     const work = reps * weight
 
-    workSetCount += 1
+    if (!set.prescription?.clock) workSetCount += 1
     totalReps += reps
     totalWork += work
     workSeconds += duration

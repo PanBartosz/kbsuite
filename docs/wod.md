@@ -34,11 +34,23 @@ Zmiana dnia, celu, gotowości lub filtrów układa propozycję od nowa. **Undo**
 
 **Add block** wstawia dodatkową część zgodnie z kolejnością celu. Praca siłowa trafia przed końcową mobilność. Generator szuka ćwiczeń pasujących do wcześniejszych bloków i sprzętu oraz zegara, który zmieści się w wolnym czasie. Jeżeli nie da się spełnić wszystkich ograniczeń, ręcznie dodany blok może wymagać skrócenia. **Session** i **Why this session** pokazują przekroczenie limitu dla całego treningu także przy podziale jednego boju na kilka części. Suwaki w nagłówku bloku otwierają m.in. zmianę kolejności. Przycisk podaje przyrost czasu. Ustawienie fokusu na przycisku lub wskazanie go kursorem pokazuje format, nowy czas sesji i ewentualne ostrzeżenia. Dodanie pierwszego boju do dnia z samą mobilnością może wydłużyć automatyczną rozgrzewkę i przerwę przed odważnikiem. Własny czas, blokada lub wspólny zegar zachowują pierwszeństwo. Przy zmianie struktury opis **Custom order** i YAML odnoszą się do nowej kolejności. Wybrany cel nadal służy do zbudowania kolejnej propozycji. Cofnięcie dodania przywraca również poprzednią rozgrzewkę.
 
+## Widok Big Picture
+
+W **Settings → Big Picture** lub pod przyciskiem **Layout** przy zegarze wybierz jeden z sześciu układów i kliknij **Save settings**. Możesz to zrobić w trakcie serii. **Classic** przywraca dotychczasowy układ. Na szerokim ekranie wybrany układ obowiązuje przez cały trening, w oknie i na pełnym ekranie. W przerwie zegar odlicza odpoczynek, a wyświetlany cel powtórzeń dotyczy następnej serii. Podczas rozgrzewki i mobilności w trybie **Continuous** listę ćwiczeń zobaczysz w miejscu podglądu kamery. Telefon i nakładka na kamerę zachowują własne widoki.
+
+Pasek postępu wybierasz osobno. **Time** pokazuje proporcje czasu pracy, odpoczynku i przejść. **Sets** daje krótkim seriom więcej miejsca. Liczby oznaczają kolejne serie, a **R** i **L** wskazują stronę przy osobnych odcinkach. Kreskowane fragmenty oznaczają przerwy i przejścia. Kliknij pasek, aby otworzyć plan i rozwinąć wskazówki **Instructions**. Opcja **Simple** przywraca dwa proste paski. Zmiany widoku nie wpływają na plik YAML ani na wynik treningu.
+
 ## Rozgrzewka i praca nad zakresem
 
 **Profile → Training** ustala zwykły czas, liczbę sesji w tygodniu i priorytety. W **Warm-up & mobility** na arkuszu zmieniasz ustawienia tylko dla tego szkicu. Puste pole czasu pozwala dobrać go automatycznie. Jeśli zmiana nie mieści się w limicie, dotychczasowe serie pozostają na miejscu. W razie potrzeby najpierw skróć wybrane zadanie lub podnieś limit. Zmiana samego limitu może ułożyć nową propozycję.
 
 ### Jak czytać rozgrzewkę
+
+W **Timer** i **Big Picture** rozgrzewka i mobilność domyślnie mają po jednym zegarze (**Continuous**). Lista pozostaje na ekranie. Po kliknięciu nazwy zobaczysz wskazówki. Czas na zmianę pozycji i odpoczynek wchodzi do czasu bloku. **Skip block** pomija resztę całego bloku. Przed startem możesz wybrać **Guided**, żeby timer odliczał każdą serię i przerwę. Wybór dotyczy tej sesji i nie zmienia współdzielonego pliku YAML. Własne komunikaty, metronom, aktywny licznik i zadania złożone zachowują osobne odcinki.
+
+W **Profile → Equipment → Band** wybierz, które ruchy wolisz przed pracą nad głową. Do wyboru jest przekładanie gumy nad głową, rozciąganie z przodu oraz wariant nisko za biodrami. W **Exercises** możesz wykluczyć dowolny wariant. Gdy dziś nie masz gumy, odznacz ją w **Today’s equipment** i wybierz **Apply for today**. Współdzielony lub zablokowany blok może wymagać ręcznej podmiany.
+
+[Przykład rozgrzewki z przekładaniem gumy](https://experiencelife.lifetime.life/article/fit-focused/) pokazuje, gdzie można włączyć taki ruch. [Badanie aktywności mięśni podczas rozciągania gumy](https://pubmed.ncbi.nlm.nih.gov/35391860/) opisuje wpływ kierunku ruchu i ustawienia dłoni. Nie potwierdza przewagi wariantu za plecami ani konkretnej liczby powtórzeń. W aplikacji są to edytowalne propozycje.
 
 - Przy GS, wyciskaniu i kondycji domyślne przygotowanie trwa 12 min, a przy limicie poniżej 35 min zwykle 10 min. Lekka sesja z samą mobilnością może mieć krótszy początek. Własny czas rozgrzewki można ustawić w przedziale 6–30 minut.
 - Rozpocznij od łatwego ruchu, sprawdź potrzebne zakresy, przećwicz konkretne elementy i zrób próby do serii roboczych. Próba otwierającego boju jest zwykle ostatnia. Odważnik próbny jest lżejszy. Jeżeli nie ma właściwej kuli lub pary, program może wybrać próbę bez ciężaru. Przy trudniejszym, znanym ruchu i dostępnych dwóch niższych obciążeniach może pojawić się krótki drugi stopień.
@@ -46,6 +58,8 @@ Zmiana dnia, celu, gotowości lub filtrów układa propozycję od nowa. **Undo**
 - Kliknięcie nazwy ćwiczenia otwiera zamienniki z tej samej części przygotowania. Po zmianie głównego ruchu odblokowane przygotowanie może dostosować się do niego. Po zmianie samego ciężaru sprawdź powiązaną próbę. Zablokowany blok zachowuje własne wartości i może wymagać ręcznej korekty.
 
 ### Jak śledzić mobilność
+
+Po **Continuous** w podsumowaniu zaznacz **Done** przy wykonanych odcinkach albo wpisz faktyczny czas w sekundach. Gdy brakuje potwierdzenia, zegar nie przypisuje czasu do konkretnego przytrzymania. **Other block time** obejmuje pozostały czas, w tym przejścia i ćwiczenia rozliczane powtórzeniami. Zbiorcze potwierdzanie pomija przerwane bloki. W historii **6 reps @ 32 kg · Target 6 total · 3/side** oznacza sześć zapisanych powtórzeń z 32 kg i plan po trzy na stronę. Licznik mierzy sumę.
 
 - **Mobility focus** określa obszar. Do wyboru są zasięg nad głową, wyprost biodra, staw skokowy, zawias biodrowy, obrót tułowia, pozycja rack i rotacja biodra. **Follow the lifts** uwzględnia bieżące ruchy, dotychczasową praktykę i ostatnie decyzje przy sprawdzaniu zakresu. Wybór konkretnego przytrzymania dostosowuje akcent. Zmiana obszaru zwalnia wcześniejszy wybór ćwiczenia z innego obszaru.
 - Standardowy blok ma do 9 minut. **Wind down** służy uspokojeniu oddechu. Dalej są przytrzymania (**Hold**) oraz spokojny ruch czynny (**Active control**). Kliknięcie przytrzymania pokazuje inne przytrzymania z tego obszaru. Zamiana wariantu jednoczesnego na dwie strony zachowuje czas na każdą stronę i może wydłużyć cały blok.

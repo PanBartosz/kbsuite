@@ -4,6 +4,7 @@
   import { repCount } from '$lib/counter/stores/session'
   import { setLatestRepCount } from '$lib/stats/summaryStore'
 
+  let { cameraHidden = false }: { cameraHidden?: boolean } = $props()
   let sessionRef: any = $state()
 
   const unsubscribe = repCount.subscribe((value) => setLatestRepCount(value))
@@ -42,7 +43,7 @@
 </script>
 
 <div class="widget">
-  <PoseSession bind:this={sessionRef} showControls={false} showStats={false} />
+  <PoseSession bind:this={sessionRef} showControls={false} showStats={false} {cameraHidden} />
 </div>
 
 <style>

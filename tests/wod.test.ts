@@ -558,6 +558,8 @@ test('volume offers a sufficient extension only when an extra cycle needs a long
     return minutes>limit
   })
   const larger=setup({...next.request,minutes})
+  const overBudget=setup({...next.request,minutes:limit-2})
+  assert.throws(()=>scaleSheet(overBudget,sheet,base),e=>e instanceof ExtraTimeNeeded && e.minutes===minutes)
   const result=scaleSheet(larger,sheet,base)
   assert.ok(sheetSeconds(result,larger)<=minutes*60)
   assert.equal(result.blocks.find(x=>x.role==='strength')!.cycles,3)

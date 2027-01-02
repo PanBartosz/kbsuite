@@ -1,5 +1,6 @@
 import type { Prescription } from '../wod/model'
 import { kgLabel } from '../timer/lib/workoutLoads'
+import { repTarget } from '../timer/lib/workoutTargets'
 
 export type CompletedSetLike = {
   round_label?: string | null
@@ -67,10 +68,13 @@ const buildEntry = (
   const label = includeLabel ? baseLabelValue : ''
   const parts: string[] = []
   const target = work.prescription
-  if (target?.target) parts.push(`${work.reps ?? '—'}/${target.target} reps`)
+  if (target?.target) {
+    parts.push(work.reps == null ? 'Reps not logged' : work.reps + (work.reps === 1 ? ' rep' : ' reps'))
+  }
   else if (target?.performed) parts.push('done')
   else if (work.reps != null) parts.push(String(work.reps))
   if (work.weight != null) parts.push('@ ' + (target ? kgLabel(work.weight,target.bells) : work.weight))
+  if (target?.target) parts.push('· Target ' + repTarget(target.target, target.side))
   const durOn = fmtDur(work.duration_s)
   const durOff = rest?.duration_s ? fmtDur(rest.duration_s) : ''
   const durPart =
@@ -102,7 +106,7 @@ const buildEntry = (
       baseLabelNorm,
       work.reps ?? '',
       work.weight ?? '',
-      ...(target ? [target.target ?? '',target.performed ? 'done' : '',target.bells] : []),
+      ...(target ? [target.target ?? '',target.side ?? '',target.performed ? 'done' : '',target.bells] : []),
       durOn || '',
       durOff || '',
       rest ? 'r' : 'n'
@@ -200,6 +204,7 @@ export const buildWorkoutSummary = (sets: CompletedSetLike[] = []): WorkoutSumma
           following.reps === curr.reps &&
           following.weight === curr.weight &&
           following.prescription?.target === curr.prescription?.target &&
+          following.prescription?.side === curr.prescription?.side &&
           following.prescription?.performed === curr.prescription?.performed &&
           following.prescription?.bells === curr.prescription?.bells
 

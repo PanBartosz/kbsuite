@@ -38,8 +38,31 @@ function withClock(entry: SummaryEntry) {
 
 // Keep the clock on its own row. Station totals have no invented split times.
 export function completedEntries(entries: SummaryEntry[], phaseSeconds?: number[]): SummaryEntry[] {
-  return entries.flatMap((planned): SummaryEntry[] => {
+  const remaining = new Map<number, number>()
+  return entries.flatMap((planned, i): SummaryEntry[] => {
     const seconds = phaseSeconds?.[planned.phaseIndex]
+    if (planned.blockSeconds) {
+      // Only a confirmed hold has a known duration. Leave the balance on the
+      // block clock, including changes of position and work scored by reps.
+      const { phaseIndex, prescription: p, blockSeconds, loggedSeconds, ...row } = planned
+      const duration = p?.performed ? loggedSeconds ?? row.durationSeconds : undefined
+      const available = remaining.get(phaseIndex) ?? seconds ?? blockSeconds
+      if (duration != null && (!Number.isSafeInteger(duration) || duration <= 0 || duration > available)) {
+        throw new Error(`Check the seconds for ${row.setLabel}. Up to ${available}s remain in ${row.roundLabel}.`)
+      }
+      const balance = available - (duration ?? 0)
+      remaining.set(phaseIndex, balance)
+      const result: SummaryEntry[] = [{ ...row, phaseIndex, prescription:p, durationSeconds:duration }]
+      if (p && balance > 0 && entries[i+1]?.phaseIndex !== phaseIndex) {
+        const { format, role, style, goal, effort } = p
+        result.push({
+          id:'flow-' + phaseIndex, phaseIndex, type:'work', roundLabel:row.roundLabel,
+          setLabel:'Other block time', durationSeconds:balance,
+          prescription:{ movement:format, format, role, style, goal, effort, bells:0, clock:true }
+        })
+      }
+      return result
+    }
     const entry = seconds == null ? planned : { ...planned, durationSeconds: seconds }
     if (!entry.tasks?.length || !entry.circuit) return [withClock(entry)]
     const score = entry.circuit

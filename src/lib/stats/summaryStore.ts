@@ -6,9 +6,12 @@ export type SummaryEntry = {
   id: string
   roundLabel: string
   setLabel: string
+  reviewLabel?: string
   phaseIndex: number
   type?: string
   durationSeconds?: number
+  blockSeconds?: number
+  loggedSeconds?: number
   plannedReps?: number | null
   loggedReps?: number | null
   autoFilled?: boolean
@@ -82,7 +85,7 @@ export const applyRepCountToPhase = (
   }
   summaryEntries.update((list) =>
     list.map((entry) => {
-      if (entry.phaseIndex !== phaseIndex) return entry
+      if (entry.phaseIndex !== phaseIndex || entry.blockSeconds) return entry
       if (entry.type && entry.type !== 'work') return entry
       return { ...entry, loggedReps: numeric, autoFilled: true }
     })

@@ -72,6 +72,12 @@
   --page-gutter: clamp(1rem, 3.4vw, 3rem);
   --max-content: 1280px;
   --accent-ink: var(--color-accent);
+  --phase-sport: var(--accent-ink);
+  --phase-strength: color-mix(in srgb, #ba8df7 67%, var(--color-text-primary));
+  --phase-conditioning: color-mix(in srgb, #ff8248 71%, var(--color-text-primary));
+  --phase-support: color-mix(in srgb, #dfaa4f 64%, var(--color-text-primary));
+  --phase-prep: color-mix(in srgb, #37bbab 67%, var(--color-text-primary));
+  --phase-mobility: color-mix(in srgb, #7dba78 62%, var(--color-text-primary));
   --tint: color-mix(in srgb, var(--color-accent) 9%, var(--color-surface-1));
   font-family: 'Inter Variable', system-ui, sans-serif;
   font-size: 100%;
